@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
-import type { Page, RuleListItem, RulesetDetail, RulesetRuleRef, RulesetStepRef, Workflow, WorkflowDetail } from '../../api/types';
-import { Chip, SearchPicker } from '../../components/Pickers';
+import type { CustomerRef, Page, RuleListItem, RulesetDetail, RulesetRuleRef, RulesetStepRef, Workflow, WorkflowDetail } from '../../api/types';
+import { Chip, CustomersField, SearchPicker } from '../../components/Pickers';
 import { Sheet } from '../../components/Sheet';
 import { Field, Icon, IconButton } from '../../components/ui';
 
@@ -124,11 +124,14 @@ export function RulesetSheet({
   ruleset,
   onClose,
   initialSteps = [],
+  initialCustomers = [],
   customerContext,
 }: {
   ruleset?: RulesetDetail;
   onClose: () => void;
   initialSteps?: RulesetStepRef[];
+  /** Πελάτες απευθείας (π.χ. όταν δημιουργείται από τη σελίδα πελάτη) */
+  initialCustomers?: CustomerRef[];
   customerContext?: string;
 }) {
   const qc = useQueryClient();
@@ -136,6 +139,8 @@ export function RulesetSheet({
   const isNew = !ruleset;
   const [name, setName] = useState(ruleset?.name ?? '');
   const [description, setDescription] = useState(ruleset?.description ?? '');
+  const [trigger, setTrigger] = useState(ruleset?.trigger ?? '');
+  const [customers, setCustomers] = useState<CustomerRef[]>(ruleset?.customers ?? initialCustomers);
   const [rules, setRules] = useState<RuleRef[]>(ruleset?.rules ?? []);
   const [steps, setSteps] = useState<RulesetStepRef[]>(ruleset?.steps ?? initialSteps);
   const [reason, setReason] = useState('');
@@ -145,6 +150,8 @@ export function RulesetSheet({
       const body = {
         name: name.trim(),
         description: description.trim() || (isNew ? undefined : ''),
+        trigger: trigger.trim() || (isNew ? undefined : ''),
+        customerIds: customers.map((c) => c.id),
         ruleIds: rules.map((r) => r.id),
         stepIds: steps.map((s) => s.id),
         reason: reason.trim() || undefined,
@@ -158,6 +165,7 @@ export function RulesetSheet({
       qc.invalidateQueries({ queryKey: ['rulesets'] });
       qc.invalidateQueries({ queryKey: ['rule'] });
       qc.invalidateQueries({ queryKey: ['workflow'] });
+      qc.invalidateQueries({ queryKey: ['customer'] });
       qc.invalidateQueries({ queryKey: ['changelog'] });
       if (isNew) navigate(`/rulesets/${rs.id}${customerContext ? `?c=${customerContext}` : ''}`);
       else onClose();
@@ -181,10 +189,27 @@ export function RulesetSheet({
       <Field label="Περιγραφή" htmlFor="rs-desc">
         <textarea id="rs-desc" className="input" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
       </Field>
+      <Field
+        label="Πότε τρέχει"
+        htmlFor="rs-trigger"
+        hint="Για rulesets που δεν τρέχουν σε αλλαγή κατάστασης, π.χ. σε εκχώρηση συνεργάτη. Προαιρετικό."
+      >
+        <textarea
+          id="rs-trigger"
+          className="input"
+          rows={2}
+          placeholder="π.χ. Εκχώρηση συνεργάτη"
+          value={trigger}
+          onChange={(e) => setTrigger(e.target.value)}
+        />
+      </Field>
+      <Field label="Πελάτες" htmlFor="rs-customers" hint="Ο πελάτης βλέπει το ruleset και χωρίς να τρέχει σε βήμα κάποιου workflow του.">
+        <CustomersField id="rs-customers" value={customers} onChange={setCustomers} />
+      </Field>
       <Field label="Rules" hint="Εκτελούνται με αυτή τη σειρά.">
         <OrderedRulesField value={rules} onChange={setRules} />
       </Field>
-      <Field label="Τρέχει στα βήματα">
+      <Field label="Τρέχει στα βήματα" hint="Προαιρετικό — μόνο αν τρέχει σε αλλαγή κατάστασης κάποιου workflow.">
         <StepsField value={steps} onChange={setSteps} />
       </Field>
       <Field label={isNew ? 'Αιτιολογία' : 'Γιατί γίνεται η αλλαγή;'} htmlFor="rs-reason">

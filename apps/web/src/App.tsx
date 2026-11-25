@@ -11,7 +11,6 @@ import WorkflowDetail from './pages/workflows/WorkflowDetail';
 import WikiLayout from './pages/wiki/WikiLayout';
 import WikiIndex from './pages/wiki/WikiIndex';
 import WikiArticlePage from './pages/wiki/WikiArticlePage';
-import FieldCatalog from './pages/wiki/FieldCatalog';
 import Settings from './pages/Settings';
 import NotFound from './pages/NotFound';
 
@@ -36,7 +35,6 @@ export function App() {
         <Route path="workflows/:id" element={<WorkflowDetail />} />
         <Route path="wiki" element={<WikiLayout />}>
           <Route index element={<WikiIndex />} />
-          <Route path="fields/:system" element={<FieldCatalog />} />
           <Route path=":id" element={<WikiArticlePage />} />
         </Route>
         <Route path="settings" element={<Settings />} />

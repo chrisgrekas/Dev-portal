@@ -8,7 +8,7 @@
 
 ### Πλοήγηση
 - Πάνω μπάρα με **δύο κύρια σημεία: Πελάτες** (αρχική `/`) **και Wiki**, συν ένα διακριτικό **Όλα** (`/all`) για rules / rulesets / workflows που δεν ανήκουν σε πελάτη.
-- **Spotlight** με `⌘K` / `Ctrl+K` (ή `/`) από οποιαδήποτε σελίδα: πελάτες (7ψήφιο ή όνομα), άρθρα wiki, πεδία myClaim/weDAT· `↑` `↓` `Enter` `Esc`.
+- **Spotlight** με `⌘K` / `Ctrl+K` (ή `/`) από οποιαδήποτε σελίδα: πελάτες (7ψήφιο ή όνομα) και άρθρα wiki (βρίσκονται και από τα πεδία myClaim/weDAT μέσα τους)· `↑` `↓` `Enter` `Esc`.
 - Τα **Snippets** και το **γενικό Ιστορικό** δεν εμφανίζονται πλέον στο UI (τα endpoints μένουν στο API). Το ιστορικό ζει **ανά πελάτη**.
 
 ### Πελάτες
@@ -32,9 +32,9 @@
 - **Αλυσίδα εκτέλεσης:** στη σελίδα κάθε rule, μπάρα «← Καλείται από · [rule] · Καλεί →», από τα Apply Rule της **νεότερης** έκδοσης κάθε rule (υπολογίζεται on-the-fly· `GET /rules/:id` → `calls`, `calledBy`).
 
 ### Wiki (split view)
-- **Μόνιμο sidebar** με live φίλτρο: **Οδηγοί**, **Κατάλογοι Πεδίων** (myClaim / weDAT), **Γενικά & Rules**.
+- **Μόνιμο sidebar** με live φίλτρο: **Οδηγοί**, **Γενικά & Rules** (μόνο άρθρα).
 - **Άρθρο** (πλάτος ανάγνωσης ~760px): ο οδηγός σε markdown (κουμπί αντιγραφής σε κάθε code block), τα **πεδία myClaim** και **πεδία weDAT** όπως επικολλήθηκαν (`myclaim_fields`, `wedat_fields` — panel με αντιγραφή) και τα **απαιτούμενα rules** (`wiki_article_rules`). Όταν υπάρχουν τέτοια, εμφανίζεται φίλτρο `Όλα | Οδηγός | Πεδία | Rules`· οι κενές ενότητες δεν φαίνονται.
-- **Κατάλογος πεδίων:** όνομα, τύπος, περιγραφή, παράδειγμα, αντιγραφή ονόματος, αναζήτηση.
+- **Τα πεδία myClaim / weDAT ζουν μόνο μέσα στο άρθρο** — δεν υπάρχει ξεχωριστός κατάλογος. Στη φόρμα του άρθρου υπάρχουν δύο monospace πλαίσια για άμεση επικόλληση. Η αναζήτηση (Spotlight και `GET /wiki/articles?search=`) ψάχνει και μέσα σε αυτά, οπότε ένα όνομα πεδίου βρίσκει τον οδηγό στον οποίο ανήκει.
 - Γράφουν editors/admins· κάθε αλλαγή θέλει αιτιολογία.
 
 ### Διάγραμμα workflow
@@ -126,12 +126,11 @@ npm run web
 - `GET /customers?search=` → αναζήτηση (ο αριθμός ταιριάζει από την αρχή, το όνομα οπουδήποτε)
 - `PATCH /customers/:customerNumber` → όνομα / αριθμός / `gitUrl` (με `reason`)
 - `GET /customers/:customerNumber/history?environmentId=&page=` → ιστορικό μόνο για τον πελάτη (με `entityName`)
-- `GET /search?q=` → Spotlight: πελάτες, άρθρα, πεδία
-- `GET /wiki/summary` → τίτλοι άρθρων + πλήθος πεδίων (sidebar)
+- `GET /search?q=` → Spotlight: πελάτες, άρθρα (ψάχνει σε τίτλο, κείμενο και πεδία myClaim/weDAT)
+- `GET /wiki/summary` → τίτλοι άρθρων + πρόσφατες αλλαγές (sidebar)
 - `?withoutCustomer=true` στα `/rules`, `/rulesets`, `/workflows` → μόνο όσα δεν ανήκουν σε πελάτη
 - `PATCH /workflows/:id/steps/:stepId` → όνομα, σειρά, σημειώσεις βήματος (με `reason`)
-- `GET /wiki/articles?search=&category=guide|general|rules`, `GET|POST|PATCH|DELETE /wiki/articles/:id` (με `myclaimFields`, `wedatFields`, `ruleIds` — κενό κείμενο → αφαιρείται)
-- `GET /wiki/fields?search=&system=myclaim|wedat`, `POST|PATCH|DELETE /wiki/fields/:id`
+- `GET /wiki/articles?search=&category=guide|general|rules`, `GET|POST|PATCH|DELETE /wiki/articles/:id` (με `myclaimFields`, `wedatFields`, `ruleIds` — κενό κείμενο → αφαιρείται· το `search` ψάχνει σε `title`, `body`, `myclaimFields`, `wedatFields`)
 - `GET /rules?search=&customerId=&environmentId=&page=&pageSize=`
 - `GET /rules/:id` → με την τρέχουσα έκδοση κώδικα, πελάτες, περιβάλλοντα, rulesets
 - `POST /rules/:id/versions` → **νέα έκδοση (η κύρια ενέργεια)**: `code`, `triggerCondition`, `actions[]`, `reason`

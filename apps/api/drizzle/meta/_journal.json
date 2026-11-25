@@ -57,6 +57,13 @@
       "when": 1795555902061,
       "tag": "0007_rule_actions",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795607416667,
+      "tag": "0008_ruleset_customers_trigger",
+      "breakpoints": true
     }
   ]
 }

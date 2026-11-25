@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Empty, Icon, Loading } from '../../components/ui';
 import { timeAgo } from '../../lib/format';
-import { CATEGORY_LABEL, SYSTEMS, SYSTEM_LABEL } from './wiki';
+import { CATEGORY_LABEL } from './wiki';
 import { useWikiSummary } from './WikiLayout';
 
 /** Δεξί pane όταν δεν έχει επιλεγεί τίποτα: σύντομη επισκόπηση. */
@@ -13,16 +13,7 @@ export default function WikiIndex() {
   return (
     <div className="wiki-reading">
       <h1 className="wiki-pane-title">Wiki</h1>
-      <p className="page-subtitle">Οδηγοί, γενικές πληροφορίες, rules και κατάλογοι πεδίων myClaim / weDAT.</p>
-
-      <div className="wiki-catalog-cards">
-        {SYSTEMS.map((sys) => (
-          <Link key={sys} to={`/wiki/fields/${sys}`} className="recent-card">
-            <span className="recent-card-name">Πεδία {SYSTEM_LABEL[sys]}</span>
-            <span className="recent-card-number">{s?.fieldCounts[sys] ?? 0} πεδία</span>
-          </Link>
-        ))}
-      </div>
+      <p className="page-subtitle wiki-index-subtitle">Οδηγοί, γενικές πληροφορίες και rules — με τα πεδία myClaim / weDAT μέσα σε κάθε άρθρο.</p>
 
       <h2 className="day-title wiki-index-heading">Πρόσφατες αλλαγές</h2>
       {s && s.recent.length ? (

@@ -87,9 +87,7 @@ const KNOWN: Record<string, string> = {
   'Customer number already exists': 'Υπάρχει ήδη πελάτης με αυτόν τον αριθμό.',
   'Environment already exists': 'Το περιβάλλον υπάρχει ήδη.',
   'Both steps must belong to this workflow': 'Και τα δύο βήματα πρέπει να ανήκουν σε αυτό το workflow.',
-  'customerNumber must be exactly 7 digits': 'Ο αριθμός πελάτη πρέπει να έχει ακριβώς 7 ψηφία.',
-  'Field already exists': 'Υπάρχει ήδη πεδίο με αυτό το όνομα σε αυτό το σύστημα.',
-};
+  'customerNumber must be exactly 7 digits': 'Ο αριθμός πελάτη πρέπει να έχει ακριβώς 7 ψηφία.',};
 
 /** Μήνυμα σφάλματος για τον χρήστη, στα ελληνικά όπου γίνεται. */
 export function errorMessage(e: unknown): string {

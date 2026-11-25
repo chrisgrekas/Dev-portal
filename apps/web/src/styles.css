@@ -709,6 +709,14 @@ a.list-row > .icon:last-child {
   gap: 8px;
   flex: none;
 }
+/* Πολλά badges (π.χ. statuses ενός ruleset): αναδιπλώνονται δεξιά αντί να στριμώχνουν τον τίτλο */
+.list-meta-wrap {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: 60%;
+}
 .list-time {
   color: var(--text-3);
   font-size: 13px;
@@ -1517,6 +1525,42 @@ a.list-row > .icon:last-child {
   opacity: 0.75;
 }
 
+/* Rulesets δίπλα στο status */
+.wf-tags {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 4px;
+  cursor: pointer;
+  transition: opacity 0.2s var(--ease);
+}
+.wf-tags.dim {
+  opacity: 0.35;
+}
+.wf-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--accent);
+  background: var(--surface);
+  color: var(--accent-text);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.wf-tags:hover .wf-tag {
+  background: var(--accent-soft);
+}
+.wf-tag-more {
+  border-style: dashed;
+  font-family: inherit;
+}
+
 .wf-terminal {
   border-radius: 999px;
   background: var(--wf-terminal);
@@ -1835,58 +1879,6 @@ a.list-row > .icon:last-child {
   font-size: 16px;
 }
 
-.field-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 16px;
-  padding: 14px 14px 14px 18px;
-}
-.field-main {
-  flex: 1;
-  min-width: 0;
-}
-.field-head {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-}
-.field-name {
-  font-family: var(--mono);
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text);
-}
-.field-label-text {
-  color: var(--text-2);
-  font-size: 14px;
-}
-.field-desc {
-  margin: 4px 0 0;
-  color: var(--text);
-  font-size: 14px;
-  line-height: 1.5;
-}
-.field-example {
-  margin-top: 6px;
-  color: var(--text-3);
-  font-size: 13px;
-}
-.field-example code {
-  font-family: var(--mono);
-  font-size: 12.5px;
-  padding: 1px 6px;
-  border-radius: 5px;
-  background: var(--fill-subtle);
-  color: var(--text-2);
-}
-.field-side {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
 .wiki-article {
   max-width: 740px;
   padding: 36px 44px;
@@ -2135,8 +2127,7 @@ a.list-row > .icon:last-child {
   background: var(--accent);
   color: #fff;
 }
-.spotlight-item.active .spotlight-sub,
-.spotlight-item.active .spotlight-muted {
+.spotlight-item.active .spotlight-sub {
   color: rgba(255, 255, 255, 0.82);
 }
 .spotlight-item.active .badge {
@@ -2165,9 +2156,6 @@ a.list-row > .icon:last-child {
   align-items: center;
   color: var(--text-3);
   font-size: 13px;
-}
-.spotlight-muted {
-  color: var(--text-3);
 }
 .spotlight-empty {
   padding: 28px 12px;
@@ -2239,8 +2227,7 @@ a.list-row > .icon:last-child {
 .home-shortcut .kbd {
   display: inline-grid;
 }
-.recent-grid,
-.wiki-catalog-cards {
+.recent-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
   gap: 12px;
@@ -2494,14 +2481,6 @@ a.list-row > .icon:last-child {
   background: var(--accent);
   color: #fff;
 }
-.wiki-nav-item.active .wiki-nav-count {
-  color: rgba(255, 255, 255, 0.8);
-}
-.wiki-nav-count {
-  color: var(--text-3);
-  font-size: 12.5px;
-  font-variant-numeric: tabular-nums;
-}
 .wiki-nav-empty {
   display: block;
   padding: 4px 10px;
@@ -2575,23 +2554,11 @@ a.list-row > .icon:last-child {
   background: var(--surface);
   box-shadow: var(--shadow);
 }
-.wiki-catalog-cards {
-  margin: 28px 0 36px;
+.wiki-index-subtitle {
+  margin-bottom: 36px;
 }
 .wiki-index-heading {
   margin-bottom: 8px;
-}
-.wiki-catalog-search {
-  max-width: 420px;
-  margin-bottom: 18px;
-}
-.field-name-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-.field-row.highlight {
-  background: var(--accent-soft);
 }
 
 /* Code blocks στο markdown, με αντιγραφή */

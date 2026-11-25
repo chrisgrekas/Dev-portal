@@ -28,6 +28,8 @@ interface LaidNode {
   y: number;
   w: number;
   h: number;
+  /** Ετικέτες rulesets δίπλα στο βήμα (θέση από το ELK, σχετική με το canvas) */
+  tags?: { names: string[]; more: number; x: number; y: number; w: number; h: number };
 }
 interface LaidEdge {
   id: number;
@@ -51,6 +53,21 @@ const BASE: Record<Kind, { w: number; h: number }> = {
 const LINE_H = 18;
 const LABEL_FONT = '500 13px "Inter Variable", -apple-system, "Segoe UI", sans-serif';
 const NODE_FONT = '500 14.5px "Inter Variable", -apple-system, "Segoe UI", sans-serif';
+// Ετικέτες rulesets δίπλα στο βήμα
+const TAG_FONT = '500 12px "JetBrains Mono", ui-monospace, "SF Mono", Consolas, monospace';
+const TAG_H = 22;
+const TAG_GAP = 4;
+const TAG_PAD_X = 9;
+const TAG_MAX = 3; // περισσότερα → «+N ακόμα»
+
+function tagsOf(names: string[]) {
+  const shown = names.slice(0, TAG_MAX);
+  const more = names.length - shown.length;
+  const texts = more > 0 ? [...shown, `+${more} ακόμα`] : shown;
+  const w = Math.ceil(Math.max(...texts.map((t) => textWidth(t, TAG_FONT))) + TAG_PAD_X * 2 + 2);
+  const h = texts.length * TAG_H + (texts.length - 1) * TAG_GAP;
+  return { names: shown, more, w, h };
+}
 
 let canvas: HTMLCanvasElement | null = null;
 function textWidth(text: string, font: string) {
@@ -113,10 +130,20 @@ async function computeLayout(graph: WorkflowGraph, direction: Direction): Promis
     const longest = Math.max(...n.name.split(/\s+/).map((word) => textWidth(word, NODE_FONT)));
     const w = Math.ceil(kind === 'decision' ? Math.max(base.w, (longest + 10) / 0.58) : Math.max(base.w, longest + 44));
     const textW = kind === 'decision' ? w * 0.58 - 6 : w - 44;
-    const extra = (lineCount(n.name, textW) - 1) * LINE_H + (n.rulesets.length ? LINE_H : 0);
+    const extra = (lineCount(n.name, textW) - 1) * LINE_H;
     const h = base.h + extra * (kind === 'decision' ? 1.6 : 1);
     sizes.set(n.id, { w, h });
     const node: ElkNode = { id: `n${n.id}`, width: w, height: h };
+    // Τα rulesets ως εξωτερική ετικέτα του κόμβου: το ELK κρατάει χώρο γι' αυτήν ώστε να μην πέφτει πάνω σε βέλη/βήματα.
+    if (n.rulesets.length) {
+      const t = tagsOf(n.rulesets.map((r) => r.name));
+      node.labels = [{ id: `t${n.id}`, text: 'rulesets', width: t.w, height: t.h }];
+      node.layoutOptions = {
+        // κάθετη ροή → δεξιά του βήματος· οριζόντια ροή → από κάτω (δεξιά θα έπεφτε πάνω στα βέλη)
+        'elk.nodeLabels.placement': direction === 'DOWN' ? 'OUTSIDE V_CENTER H_RIGHT' : 'OUTSIDE V_BOTTOM H_CENTER',
+        'elk.spacing.labelNode': '10',
+      };
+    }
     if (kind === 'decision') {
       const port = (side: string, x: number, y: number): ElkPort => ({
         id: `n${n.id}-${side}`,
@@ -127,7 +154,7 @@ async function computeLayout(graph: WorkflowGraph, direction: Direction): Promis
         layoutOptions: { 'elk.port.side': side },
       });
       node.ports = [port('WEST', 0, h / 2), port('EAST', w, h / 2), port('SOUTH', w / 2, h), port('NORTH', w / 2, 0)];
-      node.layoutOptions = { 'elk.portConstraints': 'FIXED_POS' };
+      node.layoutOptions = { ...node.layoutOptions, 'elk.portConstraints': 'FIXED_POS' };
       decisionOut.set(n.id, direction === 'RIGHT' ? ['EAST', 'SOUTH', 'NORTH'] : ['SOUTH', 'EAST', 'WEST']);
     }
     return node;
@@ -183,16 +210,21 @@ async function computeLayout(graph: WorkflowGraph, direction: Direction): Promis
     nodes: (result.children ?? []).map((c) => {
       const id = Number(c.id.slice(1));
       const n = byId.get(id)!;
+      const x = c.x ?? 0;
+      const y = c.y ?? 0;
+      const l = c.labels?.[0];
+      const t = n.rulesets.length ? tagsOf(n.rulesets.map((r) => r.name)) : null;
       return {
         id,
         name: n.name,
         kind: kinds.get(id)!,
         rulesetCount: n.rulesets.length,
         notes: n.description,
-        x: c.x ?? 0,
-        y: c.y ?? 0,
+        x,
+        y,
         w: sizes.get(id)!.w,
         h: sizes.get(id)!.h,
+        tags: t && l ? { ...t, x: x + (l.x ?? 0), y: y + (l.y ?? 0) } : undefined,
       };
     }),
     edges: (result.edges ?? []).map((e) => {
@@ -354,15 +386,33 @@ export function WorkflowDiagram({
               {n.notes && <span className="wf-node-note" aria-label="Έχει σημειώσεις" />}
               <span className="wf-node-text">
                 <span className="wf-node-name">{n.name}</span>
-                {n.rulesetCount > 0 && (
-                  <span className="wf-node-meta">
-                    {n.rulesetCount} {n.rulesetCount === 1 ? 'ruleset' : 'rulesets'}
-                  </span>
-                )}
               </span>
             </button>
           );
         })}
+
+        {/* Rulesets δίπλα σε κάθε status — κλικ = επιλογή του βήματος (ανοίγει το panel με τα rules) */}
+        {layout.nodes.map(
+          (n) =>
+            n.tags && (
+              <div
+                key={`t${n.id}`}
+                className={`wf-tags${selectedId !== null && selectedId !== n.id ? ' dim' : ''}`}
+                style={{ left: n.tags.x, top: n.tags.y, width: n.tags.w, height: n.tags.h }}
+                onClick={(ev) => {
+                  ev.stopPropagation();
+                  onSelect(n.id);
+                }}
+              >
+                {n.tags.names.map((name) => (
+                  <span key={name} className="wf-tag" title={`Ruleset: ${name}`}>
+                    {name}
+                  </span>
+                ))}
+                {n.tags.more > 0 && <span className="wf-tag wf-tag-more">+{n.tags.more} ακόμα</span>}
+              </div>
+            ),
+        )}
       </div>
       </div>
       </div>

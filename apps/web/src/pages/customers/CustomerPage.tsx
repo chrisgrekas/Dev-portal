@@ -12,6 +12,7 @@ import { describeAction, ENTITY_LABEL, ENTITY_ROUTE } from '../../lib/history';
 import { CUSTOMER_NUMBER_RE, pushRecent } from '../../lib/customer';
 import { useEnvironments, useTitle } from '../../lib/hooks';
 import { NewRuleSheet } from '../rules/RuleSheets';
+import { RulesetSheet } from '../rulesets/RulesetSheet';
 import { WorkflowSheet } from '../workflows/WorkflowSheets';
 
 type Tab = 'workflows' | 'rules' | 'rulesets' | 'history';
@@ -124,9 +125,10 @@ function Hub({ number }: { number: string }) {
   const workflows = c.workflows.filter((w) => !env || w.environmentId === env);
   const wfIds = new Set(workflows.map((w) => w.id));
   const rules = c.rules.filter((r) => !env || r.environmentIds.includes(env));
+  // Τα rulesets που ανήκουν απευθείας στον πελάτη δεν έχουν περιβάλλον — φαίνονται πάντα.
   const rulesets = c.rulesets
     .map((r) => ({ ...r, usedIn: r.usedIn.filter((u) => wfIds.has(u.workflow.id)) }))
-    .filter((r) => r.usedIn.length > 0);
+    .filter((r) => r.direct || r.usedIn.length > 0);
 
   const counts: Record<Tab, number | undefined> = {
     workflows: workflows.length,
@@ -137,7 +139,7 @@ function Hub({ number }: { number: string }) {
   const withC = (path: string) => `${path}?c=${c.customerNumber}`;
   const ref: CustomerRef = { id: c.id, name: c.name, customerNumber: c.customerNumber };
   const envName = (id: number | null) => envs.data?.find((e) => e.id === id)?.name;
-  const createFor: Partial<Record<Tab, string>> = { workflows: 'Νέο workflow', rules: 'Νέο rule' };
+  const createFor: Partial<Record<Tab, string>> = { workflows: 'Νέο workflow', rules: 'Νέο rule', rulesets: 'Νέο ruleset' };
 
   const list = (items: ReactNode[]) => (items.length ? <ul className="list">{items}</ul> : null);
   const empty = (what: string) => <Empty title={filter ? 'Κανένα αποτέλεσμα' : `${what}${env ? ` στο ${envName(env) ?? 'περιβάλλον'}` : ''}`} />;
@@ -194,23 +196,44 @@ function Hub({ number }: { number: string }) {
     body =
       list(
         rulesets
-          .filter((r) => match(filter, r.name, r.description))
-          .map((r) => (
-            <li key={r.id}>
-              <Link to={withC(`/rulesets/${r.id}`)} className="list-row">
-                <div className="list-main">
-                  <div className="list-title mono">{r.name}</div>
-                  <div className="list-sub">{r.usedIn.map((u) => `${u.workflow.name} › ${u.step.name}`).join(' · ')}</div>
-                </div>
-                <Icon name="chevron" />
-              </Link>
-            </li>
-          )),
+          .filter((r) => match(filter, r.name, r.description, r.trigger))
+          .map((r) => {
+            // Ένα badge ανά status (βήμα)· αν το ίδιο status υπάρχει σε πολλά workflows, τα δείχνει στο tooltip.
+            const statuses = new Map<string, string[]>();
+            r.usedIn.forEach((u) => statuses.set(u.step.name, [...(statuses.get(u.step.name) ?? []), u.workflow.name]));
+            return (
+              <li key={r.id}>
+                <Link to={withC(`/rulesets/${r.id}`)} className="list-row">
+                  <div className="list-main">
+                    <div className="list-title mono">{r.name}</div>
+                    {r.description && <div className="list-sub">{r.description}</div>}
+                  </div>
+                  <div className="list-meta list-meta-wrap">
+                    {r.trigger && (
+                      <span title={`Τρέχει: ${r.trigger}`}>
+                        <Badge tone="accent">{r.trigger}</Badge>
+                      </span>
+                    )}
+                    {[...statuses].map(([step, wfs]) => (
+                      <span key={step} title={wfs.map((w) => `${w} › ${step}`).join('\n')}>
+                        <Badge>{step}</Badge>
+                      </span>
+                    ))}
+                    {!r.trigger && statuses.size === 0 && <Badge tone="orange">Χωρίς trigger</Badge>}
+                  </div>
+                  <Icon name="chevron" />
+                </Link>
+              </li>
+            );
+          }),
       ) ??
       (filter ? (
         empty('')
       ) : (
-        <Empty title="Κανένα ruleset">Τα rulesets εμφανίζονται εδώ όταν τρέχουν σε βήμα κάποιου workflow του πελάτη.</Empty>
+        <Empty title="Κανένα ruleset">
+          Εμφανίζονται εδώ όσα τρέχουν σε βήμα κάποιου workflow του πελάτη ή έχουν προστεθεί απευθείας στον πελάτη
+          (π.χ. σε εκχώρηση συνεργάτη).
+        </Empty>
       ));
   } else {
     body = <HistoryList query={history} onPage={setHistoryPage} page={historyPage} withC={withC} />;
@@ -293,6 +316,9 @@ function Hub({ number }: { number: string }) {
       )}
       {sheet === 'create' && tab === 'workflows' && (
         <WorkflowSheet initialCustomers={[ref]} customerContext={c.customerNumber} onClose={() => setSheet(null)} />
+      )}
+      {sheet === 'create' && tab === 'rulesets' && (
+        <RulesetSheet initialCustomers={[ref]} customerContext={c.customerNumber} onClose={() => setSheet(null)} />
       )}
     </div>
   );

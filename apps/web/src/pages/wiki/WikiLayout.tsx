@@ -7,8 +7,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { Icon } from '../../components/ui';
 import { MOD_KEY } from '../../lib/customer';
 import { useTitle } from '../../lib/hooks';
-import { SYSTEMS, SYSTEM_LABEL } from './wiki';
-import { ArticleSheet, FieldSheet } from './WikiSheets';
+import { ArticleSheet } from './WikiSheets';
 
 export const useWikiSummary = () =>
   useQuery({ queryKey: ['wiki', 'summary'], queryFn: () => api<WikiSummary>('/wiki/summary'), staleTime: 30_000 });
@@ -21,7 +20,8 @@ const SECTIONS: { title: string; categories: WikiCategory[] }[] = [
 const norm = (s: string) => s.toLocaleLowerCase('el').normalize('NFD').replace(/\p{Diacritic}/gu, '');
 
 /**
- * Apple-style split view: μόνιμο sidebar αριστερά (φίλτρο + ενότητες), περιεχόμενο δεξιά.
+ * Apple-style split view: μόνιμο sidebar αριστερά (φίλτρο + ενότητες άρθρων), περιεχόμενο δεξιά.
+ * Τα πεδία myClaim / weDAT ζουν μέσα σε κάθε άρθρο — δεν υπάρχει ξεχωριστός κατάλογος.
  * Σε στενές οθόνες το sidebar φαίνεται μόνο στην αρχική του wiki.
  */
 export default function WikiLayout() {
@@ -30,12 +30,11 @@ export default function WikiLayout() {
   const isIndex = useMatch({ path: '/wiki', end: true }) !== null;
   const summary = useWikiSummary();
   const [filter, setFilter] = useState('');
-  const [sheet, setSheet] = useState<null | 'article' | 'field'>(null);
+  const [creating, setCreating] = useState(false);
   const f = norm(filter.trim());
 
   const articles = (summary.data?.articles ?? []).filter((a) => !f || norm(a.title).includes(f));
-  const catalogs = SYSTEMS.filter((s) => !f || norm(`πεδια ${SYSTEM_LABEL[s]}`).includes(f));
-  const nothing = f && articles.length === 0 && catalogs.length === 0;
+  const nothing = f && articles.length === 0;
 
   return (
     <div className={`wiki-split${isIndex ? ' at-index' : ''}`}>
@@ -54,9 +53,9 @@ export default function WikiLayout() {
         </div>
 
         <nav className="wiki-nav">
-          {SECTIONS.map((s, i) => {
+          {SECTIONS.map((s) => {
             const items = articles.filter((a) => s.categories.includes(a.category));
-            const section = (
+            return (
               <div className="wiki-nav-section" key={s.title}>
                 <div className="wiki-nav-heading">{s.title}</div>
                 {items.length ? (
@@ -70,43 +69,19 @@ export default function WikiLayout() {
                 )}
               </div>
             );
-            // Οι κατάλογοι πεδίων μπαίνουν ανάμεσα σε Οδηγούς και Γενικά & Rules.
-            return i === 0
-              ? [
-                  section,
-                  <div className="wiki-nav-section" key="catalogs">
-                    <div className="wiki-nav-heading">Κατάλογοι Πεδίων</div>
-                    {catalogs.map((sys) => (
-                      <NavLink
-                        key={sys}
-                        to={`/wiki/fields/${sys}`}
-                        className={({ isActive }) => `wiki-nav-item wiki-nav-catalog${isActive ? ' active' : ''}`}
-                      >
-                        <span>Πεδία {SYSTEM_LABEL[sys]}</span>
-                        <span className="wiki-nav-count">{summary.data?.fieldCounts[sys] ?? ''}</span>
-                      </NavLink>
-                    ))}
-                    {catalogs.length === 0 && <span className="wiki-nav-empty">—</span>}
-                  </div>,
-                ]
-              : section;
           })}
           {nothing && (
             <p className="wiki-nav-hint">
-              Για αναζήτηση μέσα στο περιεχόμενο: <kbd className="kbd">{MOD_KEY} K</kbd>
+              Για αναζήτηση μέσα στο περιεχόμενο και στα πεδία: <kbd className="kbd">{MOD_KEY} K</kbd>
             </p>
           )}
         </nav>
 
         {canEdit && (
           <div className="wiki-sidebar-foot">
-            <button type="button" className="link-btn" onClick={() => setSheet('article')}>
+            <button type="button" className="link-btn" onClick={() => setCreating(true)}>
               <Icon name="plus" size={13} />
               Άρθρο
-            </button>
-            <button type="button" className="link-btn" onClick={() => setSheet('field')}>
-              <Icon name="plus" size={13} />
-              Πεδίο
             </button>
           </div>
         )}
@@ -116,8 +91,7 @@ export default function WikiLayout() {
         <Outlet />
       </section>
 
-      {sheet === 'article' && <ArticleSheet onClose={() => setSheet(null)} />}
-      {sheet === 'field' && <FieldSheet onClose={() => setSheet(null)} />}
+      {creating && <ArticleSheet onClose={() => setCreating(false)} />}
     </div>
   );
 }

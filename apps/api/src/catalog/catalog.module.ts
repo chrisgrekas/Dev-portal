@@ -10,7 +10,7 @@ import { and, desc, eq, exists, ilike, inArray, or, sql, SQL } from 'drizzle-orm
 import { InjectDb } from '../db/db.module';
 import type { DB } from '../db/client';
 import {
-  changeLog, CUSTOMER_NUMBER_RE, customers, environments, ruleCustomers, ruleEnvironments, rules, rulesets, rulesetSteps,
+  changeLog, CUSTOMER_NUMBER_RE, customers, environments, ruleCustomers, ruleEnvironments, rules, rulesetCustomers, rulesets, rulesetSteps,
   ruleVersions, workflowCustomers, workflows, workflowSteps,
 } from '../db/schema';
 import { ListQuery, offset } from '../common/pagination';
@@ -98,12 +98,14 @@ export class CustomersController {
       )
       .orderBy(rules.name);
 
-    // Rulesets: όσα τρέχουν σε βήματα των workflows του πελάτη.
+    // Rulesets: όσα τρέχουν σε βήματα των workflows του πελάτη + όσα ανήκουν απευθείας στον πελάτη
+    // (π.χ. τρέχουν σε event όπως «Εκχώρηση συνεργάτη» και όχι σε αλλαγή κατάστασης).
+    const rsColumns = { id: rulesets.id, name: rulesets.name, description: rulesets.description, trigger: rulesets.trigger, updatedAt: rulesets.updatedAt };
     const wfIds = wfs.map((w) => w.id);
     const rsRows = wfIds.length
       ? await this.db
         .select({
-          id: rulesets.id, name: rulesets.name, description: rulesets.description, updatedAt: rulesets.updatedAt,
+          ...rsColumns,
           stepId: workflowSteps.id, stepName: workflowSteps.name, workflowId: workflows.id, workflowName: workflows.name,
         })
         .from(rulesetSteps)
@@ -113,17 +115,24 @@ export class CustomersController {
         .where(inArray(workflows.id, wfIds))
         .orderBy(rulesets.name, workflows.name, workflowSteps.order)
       : [];
+    const directRows = await this.db.select(rsColumns).from(rulesets)
+      .innerJoin(rulesetCustomers, and(eq(rulesetCustomers.rulesetId, rulesets.id), eq(rulesetCustomers.customerId, cid)));
 
-    const byRuleset = new Map<number, {
-      id: number; name: string; description: string | null; updatedAt: Date;
+    type CustomerRuleset = {
+      id: number; name: string; description: string | null; trigger: string | null; updatedAt: Date;
+      /** true όταν ο πελάτης έχει το ruleset απευθείας (όχι μόνο μέσω workflow) */
+      direct: boolean;
       usedIn: { workflow: { id: number; name: string }; step: { id: number; name: string } }[];
-    }>();
+    };
+    const byRuleset = new Map<number, CustomerRuleset>();
+    const entry = (r: typeof directRows[number]) =>
+      byRuleset.get(r.id) ?? byRuleset.set(r.id, { ...r, direct: false, usedIn: [] }).get(r.id)!;
     for (const r of rsRows) {
-      const rs = byRuleset.get(r.id) ?? { id: r.id, name: r.name, description: r.description, updatedAt: r.updatedAt, usedIn: [] };
-      rs.usedIn.push({ workflow: { id: r.workflowId, name: r.workflowName }, step: { id: r.stepId, name: r.stepName } });
-      byRuleset.set(r.id, rs);
+      entry(r).usedIn.push({ workflow: { id: r.workflowId, name: r.workflowName }, step: { id: r.stepId, name: r.stepName } });
     }
-    return { workflows: wfs, rules: ruleRows, rulesets: [...byRuleset.values()] };
+    for (const r of directRows) entry(r).direct = true;
+    const rulesetList = [...byRuleset.values()].sort((a, b) => a.name.localeCompare(b.name));
+    return { workflows: wfs, rules: ruleRows, rulesets: rulesetList };
   }
 
   @Get(':customerNumber')

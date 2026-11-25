@@ -57,6 +57,31 @@ function RulesetPage({ id }: { id: number }) {
         }
       />
 
+      {rs.trigger && (
+        <div className="trigger-card">
+          <span className="trigger-label">Πότε τρέχει</span>
+          <p className="trigger-text">{rs.trigger}</p>
+        </div>
+      )}
+
+      {rs.customers.length > 0 && (
+        <Section title="Πελάτες">
+          <ul className="list">
+            {rs.customers.map((c) => (
+              <li key={c.id}>
+                <Link to={`/customers/${c.customerNumber}?tab=rulesets`} className="list-row">
+                  <div className="list-main">
+                    <div className="list-title">{c.name}</div>
+                    <div className="list-sub mono">{c.customerNumber}</div>
+                  </div>
+                  <Icon name="chevron" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+
       <Section title="Rules" actions={<span className="section-note">με σειρά εκτέλεσης</span>}>
         {rs.rules.length === 0 ? (
           <Empty title="Κανένα rule" />
@@ -80,7 +105,9 @@ function RulesetPage({ id }: { id: number }) {
 
       <Section title="Τρέχει στα βήματα">
         {byWorkflow.size === 0 ? (
-          <Empty title="Δεν έχει συνδεθεί με βήμα workflow" />
+          <Empty title="Δεν έχει συνδεθεί με βήμα workflow">
+            {rs.trigger ? 'Τρέχει εκτός αλλαγών κατάστασης — δες «Πότε τρέχει».' : undefined}
+          </Empty>
         ) : (
           <ul className="list">
             {[...byWorkflow.entries()].map(([wid, g]) => (

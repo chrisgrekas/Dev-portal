@@ -2,14 +2,14 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
-import type { FieldSystem, Page, RuleListItem, WikiArticle, WikiCategory, WikiField } from '../../api/types';
+import type { Page, RuleListItem, WikiArticle, WikiCategory } from '../../api/types';
 import { CodeEditor } from '../../components/Code';
 import { Markdown } from '../../components/Markdown';
 import { SearchPicker } from '../../components/Pickers';
 import { Sheet } from '../../components/Sheet';
-import { Button, Empty, Field, IconButton, Segmented } from '../../components/ui';
+import { Empty, Field, IconButton, Segmented } from '../../components/ui';
 import { createPlaceholderRule } from '../../lib/actions';
-import { CATEGORIES, CATEGORY_LABEL, FIELD_TYPES, SYSTEMS, SYSTEM_LABEL } from './wiki';
+import { CATEGORIES, CATEGORY_LABEL } from './wiki';
 
 type RuleRef = { id: number; name: string; description: string | null };
 
@@ -166,99 +166,6 @@ export function ArticleSheet({
       {!isNew && (
         <Field label="Γιατί γίνεται η αλλαγή;" htmlFor="wa-reason">
           <input id="wa-reason" className="input" value={reason} onChange={(e) => setReason(e.target.value)} required />
-        </Field>
-      )}
-    </Sheet>
-  );
-}
-
-export function FieldSheet({
-  field,
-  initialSystem = 'myclaim',
-  onClose,
-  onDelete,
-}: {
-  field?: WikiField;
-  initialSystem?: FieldSystem;
-  onClose: () => void;
-  onDelete?: () => void;
-}) {
-  const qc = useQueryClient();
-  const isNew = !field;
-  const [system, setSystem] = useState<FieldSystem>(field?.system ?? initialSystem);
-  const [name, setName] = useState(field?.name ?? '');
-  const [label, setLabel] = useState(field?.label ?? '');
-  const [type, setType] = useState(field?.type ?? '');
-  const [description, setDescription] = useState(field?.description ?? '');
-  const [example, setExample] = useState(field?.example ?? '');
-  const [reason, setReason] = useState('');
-
-  const m = useMutation({
-    mutationFn: () => {
-      const body = {
-        system,
-        name: name.trim(),
-        label: label.trim() || (isNew ? undefined : ''),
-        type: type.trim() || (isNew ? undefined : ''),
-        description: description.trim() || (isNew ? undefined : ''),
-        example: example.trim() || (isNew ? undefined : ''),
-      };
-      return isNew
-        ? api<WikiField>('/wiki/fields', { method: 'POST', body })
-        : api<WikiField>(`/wiki/fields/${field.id}`, { method: 'PATCH', body: { ...body, reason: reason.trim() } });
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['wiki'] });
-      qc.invalidateQueries({ queryKey: ['changelog'] });
-      onClose();
-    },
-  });
-
-  return (
-    <Sheet
-      title={isNew ? 'Νέο πεδίο' : 'Επεξεργασία πεδίου'}
-      onClose={onClose}
-      onSubmit={() => m.mutate()}
-      submitLabel={isNew ? 'Προσθήκη' : 'Αποθήκευση'}
-      submitDisabled={!name.trim() || (!isNew && !reason.trim())}
-      busy={m.isPending}
-      error={m.error}
-      footer={
-        onDelete && (
-          <Button variant="plain" className="btn-destructive sheet-footer-start" onClick={onDelete}>
-            Διαγραφή
-          </Button>
-        )
-      }
-    >
-      <Field label="Σύστημα">
-        <Segmented label="Σύστημα" value={system} onChange={setSystem} options={SYSTEMS.map((s) => ({ value: s, label: SYSTEM_LABEL[s] }))} />
-      </Field>
-      <div className="form-grid">
-        <Field label="Τεχνικό όνομα" htmlFor="wf-name">
-          <input id="wf-name" className="input mono" placeholder="π.χ. vin" value={name} onChange={(e) => setName(e.target.value)} autoFocus={isNew} required />
-        </Field>
-        <Field label="Ετικέτα στην οθόνη" htmlFor="wf-label">
-          <input id="wf-label" className="input" value={label} onChange={(e) => setLabel(e.target.value)} />
-        </Field>
-      </div>
-      <Field label="Τύπος" htmlFor="wf-type">
-        <input id="wf-type" className="input mono input-narrow-md" list="wf-types" value={type} onChange={(e) => setType(e.target.value)} />
-        <datalist id="wf-types">
-          {FIELD_TYPES.map((t) => (
-            <option key={t} value={t} />
-          ))}
-        </datalist>
-      </Field>
-      <Field label="Περιγραφή" htmlFor="wf-desc">
-        <textarea id="wf-desc" className="input" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
-      </Field>
-      <Field label="Παράδειγμα τιμής" htmlFor="wf-example">
-        <input id="wf-example" className="input mono" value={example} onChange={(e) => setExample(e.target.value)} />
-      </Field>
-      {!isNew && (
-        <Field label="Γιατί γίνεται η αλλαγή;" htmlFor="wf-reason">
-          <input id="wf-reason" className="input" value={reason} onChange={(e) => setReason(e.target.value)} required />
         </Field>
       )}
     </Sheet>

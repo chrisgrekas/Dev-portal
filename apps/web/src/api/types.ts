@@ -106,6 +106,8 @@ export interface Ruleset {
   id: number;
   name: string;
   description: string | null;
+  /** Πότε τρέχει, αν όχι (μόνο) σε βήμα workflow — π.χ. «Εκχώρηση συνεργάτη» */
+  trigger: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -126,6 +128,8 @@ export interface RulesetStepRef {
 export interface RulesetDetail extends Ruleset {
   rules: RulesetRuleRef[];
   steps: RulesetStepRef[];
+  /** Πελάτες που έχουν το ruleset απευθείας */
+  customers: CustomerRef[];
 }
 
 export interface Workflow {
@@ -183,7 +187,10 @@ export interface CustomerOverview extends Customer {
     id: number;
     name: string;
     description: string | null;
+    trigger: string | null;
     updatedAt: string;
+    /** true όταν ο πελάτης έχει το ruleset απευθείας (όχι μόνο μέσω workflow) */
+    direct: boolean;
     usedIn: { workflow: { id: number; name: string }; step: { id: number; name: string } }[];
   }[];
 }
@@ -194,7 +201,6 @@ export interface CustomerHistoryEntry extends ChangeLogEntry {
 
 // ---------- Wiki ----------
 export type WikiCategory = 'guide' | 'general' | 'rules';
-export type FieldSystem = 'myclaim' | 'wedat';
 
 export interface WikiArticleListItem {
   id: number;
@@ -209,38 +215,22 @@ export interface WikiArticle {
   title: string;
   category: WikiCategory;
   body: string;
-  /** Πεδία όπως επικολλώνται από myClaim / weDAT (ελεύθερο κείμενο) */
+  /** Πεδία όπως επικολλώνται από myClaim / weDAT (ελεύθερο κείμενο) — ζουν μόνο μέσα στο άρθρο */
   myclaimFields: string | null;
   wedatFields: string | null;
   createdAt: string;
   updatedAt: string;
-  /** Παλιότερη σύνδεση με τον κατάλογο πεδίων (δεν επεξεργάζεται πλέον από τη φόρμα) */
-  fields: WikiField[];
   rules: { id: number; name: string; description: string | null }[];
 }
 
 export interface WikiSummary {
   articles: { id: number; title: string; category: WikiCategory; updatedAt: string }[];
-  fieldCounts: Record<FieldSystem, number>;
   recent: { id: number; title: string; category: WikiCategory; updatedAt: string }[];
 }
 
 export interface SearchResults {
   customers: Pick<Customer, 'id' | 'customerNumber' | 'name'>[];
   articles: { id: number; title: string; category: WikiCategory }[];
-  fields: Pick<WikiField, 'id' | 'system' | 'name' | 'label' | 'type'>[];
-}
-
-export interface WikiField {
-  id: number;
-  system: FieldSystem;
-  name: string;
-  label: string | null;
-  type: string | null;
-  description: string | null;
-  example: string | null;
-  createdAt: string;
-  updatedAt: string;
 }
 
 export interface User {

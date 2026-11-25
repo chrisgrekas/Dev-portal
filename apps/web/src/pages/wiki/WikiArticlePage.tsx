@@ -10,7 +10,6 @@ import { Button, Empty, ErrorState, Icon, Loading, Segmented } from '../../compo
 import { formatDateTime, timeAgo } from '../../lib/format';
 import { useIdParam, useTitle } from '../../lib/hooks';
 import NotFound from '../NotFound';
-import { FieldRow } from './FieldRow';
 import { CATEGORY_LABEL } from './wiki';
 import { ArticleSheet, DeleteSheet } from './WikiSheets';
 
@@ -37,7 +36,7 @@ function Article({ id }: { id: number }) {
   const a = query.data;
   const myclaim = a.myclaimFields?.trim() ? a.myclaimFields : null;
   const wedat = a.wedatFields?.trim() ? a.wedatFields : null;
-  const hasFields = Boolean(myclaim || wedat || a.fields.length);
+  const hasFields = Boolean(myclaim || wedat);
   const hasRules = a.rules.length > 0;
   const hasLinked = hasFields || hasRules;
 
@@ -106,18 +105,6 @@ function Article({ id }: { id: number }) {
         <section className="wiki-section">
           <h2 className="wiki-section-title">Πεδία weDAT</h2>
           <CodeView code={wedat} label="weDAT" />
-        </section>
-      )}
-
-      {/* Παλιότερες συνδέσεις με τον κατάλογο πεδίων, αν υπάρχουν — μόνο για ανάγνωση. */}
-      {show('fields') && a.fields.length > 0 && (
-        <section className="wiki-section">
-          <h2 className="wiki-section-title">Από τον κατάλογο πεδίων</h2>
-          <ul className="list">
-            {a.fields.map((f) => (
-              <FieldRow key={f.id} field={f} showSystem />
-            ))}
-          </ul>
         </section>
       )}
 

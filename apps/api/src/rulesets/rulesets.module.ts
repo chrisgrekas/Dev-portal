@@ -4,15 +4,22 @@ import { ArrayUnique, IsArray, IsInt, IsNotEmpty, IsOptional, IsString } from 'c
 import { and, asc, eq, exists, ilike, or, sql } from 'drizzle-orm';
 import { InjectDb } from '../db/db.module';
 import type { DB } from '../db/client';
-import { rulesetRules, rulesets, rulesetSteps, workflowCustomers, workflowSteps } from '../db/schema';
+import { rulesetCustomers, rulesetRules, rulesets, rulesetSteps, workflowCustomers, workflowSteps } from '../db/schema';
 import { ChangeLogService } from '../common/changelog.service';
 import { ListQuery, offset } from '../common/pagination';
 import { setLinks } from '../common/links';
 import { authorOf, CurrentUser, Principal, Roles } from '../auth/auth.decorators';
 
+/** Κενό ή μόνο κενά → null. */
+const blankToNull = (v?: string) => (v === undefined ? undefined : v.trim() || null);
+
 class CreateRulesetDto {
   @ApiProperty() @IsString() @IsNotEmpty() name: string;
   @ApiPropertyOptional() @IsOptional() @IsString() description?: string;
+  @ApiPropertyOptional({ description: 'Πότε τρέχει, αν όχι (μόνο) σε βήμα workflow — π.χ. «Εκχώρηση συνεργάτη»' })
+  @IsOptional() @IsString() trigger?: string;
+  @ApiPropertyOptional({ type: [Number], description: 'Πελάτες που έχουν το ruleset απευθείας' })
+  @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) customerIds?: number[];
   @ApiPropertyOptional({ type: [Number], description: 'Βήματα workflow όπου τρέχει' })
   @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) stepIds?: number[];
   @ApiPropertyOptional({ type: [Number], description: 'Rules με τη σειρά εκτέλεσης' })
@@ -22,6 +29,8 @@ class CreateRulesetDto {
 class UpdateRulesetDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @IsNotEmpty() name?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() description?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() trigger?: string;
+  @ApiPropertyOptional({ type: [Number] }) @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) customerIds?: number[];
   @ApiPropertyOptional({ type: [Number] }) @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) stepIds?: number[];
   @ApiPropertyOptional({ type: [Number] }) @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) ruleIds?: number[];
   @ApiProperty() @IsString() @IsNotEmpty() reason: string;
@@ -34,13 +43,14 @@ export class RulesetsService {
   async list(q: ListQuery) {
     const where = and(
       q.search ? or(ilike(rulesets.name, `%${q.search}%`), ilike(rulesets.description, `%${q.search}%`)) : undefined,
-      // «Χωρίς πελάτη»: δεν τρέχει σε βήμα κανενός workflow που ανήκει σε πελάτη.
+      // «Χωρίς πελάτη»: δεν ανήκει απευθείας σε πελάτη και δεν τρέχει σε βήμα workflow που ανήκει σε πελάτη.
       q.withoutCustomer
         ? sql`not exists (
             select 1 from ${rulesetSteps}
             join ${workflowSteps} on ${workflowSteps.id} = ${rulesetSteps.stepId}
             join ${workflowCustomers} on ${workflowCustomers.workflowId} = ${workflowSteps.workflowId}
-            where ${rulesetSteps.rulesetId} = ${rulesets.id})`
+            where ${rulesetSteps.rulesetId} = ${rulesets.id})
+          and not exists (select 1 from ${rulesetCustomers} where ${rulesetCustomers.rulesetId} = ${rulesets.id})`
         : undefined,
     );
     const items = await this.db.select().from(rulesets).where(where).orderBy(rulesets.name).limit(q.pageSize).offset(offset(q));
@@ -54,6 +64,7 @@ export class RulesetsService {
       with: {
         rules: { orderBy: [asc(rulesetRules.order)], with: { rule: { columns: { id: true, name: true, description: true } } } },
         steps: { with: { step: { with: { workflow: { columns: { id: true, name: true } } } } } },
+        customers: { with: { customer: { columns: { id: true, name: true, customerNumber: true } } } },
       },
     });
     if (!rs) throw new NotFoundException(`Ruleset ${id} not found`);
@@ -61,6 +72,7 @@ export class RulesetsService {
       ...rs,
       rules: rs.rules.map((r) => ({ ...r.rule, order: r.order })),
       steps: rs.steps.map((s) => ({ id: s.step.id, name: s.step.name, workflow: s.step.workflow })),
+      customers: rs.customers.map((c) => c.customer).sort((a, b) => a.customerNumber.localeCompare(b.customerNumber)),
     };
   }
 
@@ -72,8 +84,10 @@ export class RulesetsService {
 
   async create(dto: CreateRulesetDto, author: string) {
     const id = await this.db.transaction(async (tx) => {
-      const [rs] = await tx.insert(rulesets).values({ name: dto.name, description: dto.description }).returning();
+      const [rs] = await tx.insert(rulesets)
+        .values({ name: dto.name, description: dto.description, trigger: blankToNull(dto.trigger) ?? null }).returning();
       await setLinks(tx, rulesetSteps, rulesetSteps.rulesetId, rs.id, 'stepId', 'rulesetId', dto.stepIds);
+      await setLinks(tx, rulesetCustomers, rulesetCustomers.rulesetId, rs.id, 'customerId', 'rulesetId', dto.customerIds);
       await this.setRules(tx, rs.id, dto.ruleIds);
       await this.changes.log({ entityType: 'Ruleset', entityId: rs.id, action: 'create', reason: dto.reason, author }, tx);
       return rs.id;
@@ -83,10 +97,13 @@ export class RulesetsService {
 
   async update(id: number, dto: UpdateRulesetDto, author: string) {
     await this.db.transaction(async (tx) => {
-      const { reason, stepIds, ruleIds, ...fields } = dto;
-      const res = await tx.update(rulesets).set({ ...fields, updatedAt: new Date() }).where(eq(rulesets.id, id)).returning({ id: rulesets.id });
+      const { reason, stepIds, ruleIds, customerIds, trigger, ...fields } = dto;
+      const res = await tx.update(rulesets)
+        .set({ ...fields, ...(trigger !== undefined ? { trigger: blankToNull(trigger) } : {}), updatedAt: new Date() })
+        .where(eq(rulesets.id, id)).returning({ id: rulesets.id });
       if (!res.length) throw new NotFoundException(`Ruleset ${id} not found`);
       await setLinks(tx, rulesetSteps, rulesetSteps.rulesetId, id, 'stepId', 'rulesetId', stepIds);
+      await setLinks(tx, rulesetCustomers, rulesetCustomers.rulesetId, id, 'customerId', 'rulesetId', customerIds);
       await this.setRules(tx, id, ruleIds);
       await this.changes.log({ entityType: 'Ruleset', entityId: id, action: 'update', reason, author }, tx);
     });

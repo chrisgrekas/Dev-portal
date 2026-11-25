@@ -68,9 +68,17 @@ export const rulesets = pgTable('rulesets', {
   id: serial('id').primaryKey(),
   name: text('name').notNull(),
   description: text('description'),
+  // Πότε τρέχει, όταν δεν είναι (μόνο) αλλαγή κατάστασης — π.χ. «Εκχώρηση συνεργάτη»
+  trigger: text('trigger'),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
+
+// Πελάτες που έχουν το ruleset απευθείας (όταν δεν τρέχει σε βήμα workflow, π.χ. σε event)
+export const rulesetCustomers = pgTable('ruleset_customers', {
+  rulesetId: integer('ruleset_id').notNull().references(() => rulesets.id, { onDelete: 'cascade' }),
+  customerId: integer('customer_id').notNull().references(() => customers.id, { onDelete: 'cascade' }),
+}, (t) => [primaryKey({ columns: [t.rulesetId, t.customerId] })]);
 
 // Σε ποια βήματα workflow τρέχει κάθε ruleset
 export const rulesetSteps = pgTable('ruleset_steps', {
@@ -261,6 +269,11 @@ export const rulesetStepsRelations = relations(rulesetSteps, ({ one }) => ({
 export const rulesetsRelations = relations(rulesets, ({ many }) => ({
   steps: many(rulesetSteps),
   rules: many(rulesetRules),
+  customers: many(rulesetCustomers),
+}));
+export const rulesetCustomersRelations = relations(rulesetCustomers, ({ one }) => ({
+  ruleset: one(rulesets, { fields: [rulesetCustomers.rulesetId], references: [rulesets.id] }),
+  customer: one(customers, { fields: [rulesetCustomers.customerId], references: [customers.id] }),
 }));
 export const rulesetRulesRelations = relations(rulesetRules, ({ one }) => ({
   ruleset: one(rulesets, { fields: [rulesetRules.rulesetId], references: [rulesets.id] }),

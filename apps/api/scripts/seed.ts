@@ -117,13 +117,7 @@ async function main() {
   await db.insert(s.snippetCustomers).values({ snippetId: snip.id, customerId: custA.id });
   await db.insert(s.snippetEnvironments).values({ snippetId: snip.id, environmentId: prod.id });
 
-  // Wiki: τα πεδία που χρησιμοποιούν τα δείγματα rules παραπάνω.
-  const fields = await db.insert(s.wikiFields).values([
-    { system: 'myclaim', name: 'vin', label: 'Αριθμός πλαισίου (VIN)', type: 'string', description: 'Ελέγχεται από το validateVin — 17 χαρακτήρες.', example: 'WVWZZZ1JZXW000001' },
-    { system: 'myclaim', name: 'expert', label: 'Πραγματογνώμονας', type: 'string', description: 'Αν είναι κενό, το setDefaultExpert βάζει DEFAULT.', example: 'DEFAULT' },
-    { system: 'myclaim', name: 'totalCost', label: 'Συνολικό κόστος', type: 'number', description: 'Χρησιμοποιείται από το approvalLimit.', example: '2450.00' },
-    { system: 'myclaim', name: 'needsApproval', label: 'Χρειάζεται έγκριση', type: 'boolean', description: 'Ορίζεται από το approvalLimit όταν το κόστος ξεπερνά τα 3000.', example: 'true' },
-  ]).returning();
+  // Wiki: τα πεδία ζουν μέσα στο άρθρο, όπως επικολλώνται (εδώ: όσα χρησιμοποιούν τα δείγματα rules).
   const [, ruleGuide] = await db.insert(s.wikiArticles).values([
     {
       title: 'Πώς βάζεις deeplink',
@@ -133,11 +127,12 @@ async function main() {
     {
       title: 'Πώς γράφεται ένα rule',
       category: 'rules',
-      body: 'Κάθε rule είναι μια συνάρτηση που δέχεται το `claim`.\n\n- `claim.getField(name)` — διαβάζει πεδίο (δες **Πεδία myClaim**)\n- `claim.setField(name, value)` — γράφει πεδίο\n- `claim.addError(name, message)` — εμφανίζει σφάλμα στο πεδίο\n\n```js\nfunction validateVin(claim) {\n  var vin = claim.getField(\'vin\');\n  if (!vin || vin.length !== 17) claim.addError(\'vin\', \'Μη έγκυρο VIN\');\n}\n```\n\nΚάθε αλλαγή κώδικα γίνεται με **νέα έκδοση** και υποχρεωτική αιτιολογία.',
+      body: 'Κάθε rule είναι μια συνάρτηση που δέχεται το `claim`.\n\n- `claim.getField(name)` — διαβάζει πεδίο (δες **Πεδία myClaim** παρακάτω)\n- `claim.setField(name, value)` — γράφει πεδίο\n- `claim.addError(name, message)` — εμφανίζει σφάλμα στο πεδίο\n\n```js\nfunction validateVin(claim) {\n  var vin = claim.getField(\'vin\');\n  if (!vin || vin.length !== 17) claim.addError(\'vin\', \'Μη έγκυρο VIN\');\n}\n```\n\nΚάθε αλλαγή κώδικα γίνεται με **νέα έκδοση** και υποχρεωτική αιτιολογία.',
+      myclaimFields: 'vin\tstring\tΑριθμός πλαισίου (VIN) — 17 χαρακτήρες\nexpert\tstring\tΠραγματογνώμονας — κενό → DEFAULT\ntotalCost\tnumber\tΣυνολικό κόστος\nneedsApproval\tboolean\tΧρειάζεται έγκριση (κόστος > 3000)',
+      wedatFields: 'DossierId\tstring\tΑριθμός φακέλου weDAT',
     },
   ]).returning();
-  // Ο οδηγός για τα rules δείχνει τα πεδία και τα rules που αναφέρει.
-  await db.insert(s.wikiArticleFields).values(fields.map((fl, order) => ({ articleId: ruleGuide.id, fieldId: fl.id, order })));
+  // Ο οδηγός για τα rules δείχνει τα rules που αναφέρει.
   await db.insert(s.wikiArticleRules).values([
     { articleId: ruleGuide.id, ruleId: createdRules[0].id, order: 0 },
     { articleId: ruleGuide.id, ruleId: createdRules[2].id, order: 1 },

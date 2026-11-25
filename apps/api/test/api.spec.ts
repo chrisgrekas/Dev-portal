@@ -27,7 +27,7 @@ describe('Dev Portal API', () => {
     const res = await request(app.getHttpServer())
       .post('/api/v1/auth/login').send({ email: 'admin@example.com', password: 'admin123' }).expect(200);
     token = res.body.accessToken;
-  }, 60000);
+  }, 300_000); // migrate + seed μέσω ts-node: αργό σε φακέλους OneDrive / με antivirus
 
   afterAll(async () => { await app.close(); });
 
@@ -209,25 +209,16 @@ describe('Dev Portal API', () => {
       expect(log.body.items.map((e: any) => e.action)).toEqual(['update', 'create']);
     });
 
-    it('keeps field names unique per system and filters by system', async () => {
-      await request(server()).post('/api/v1/wiki/fields').set(auth()).send({ system: 'myclaim', name: 'vin' }).expect(409);
-      await request(server()).post('/api/v1/wiki/fields').set(auth()).send({ system: 'wedat', name: 'vin', label: 'VIN' }).expect(201);
-      const res = await request(server()).get('/api/v1/wiki/fields?system=wedat&search=vin').set(auth()).expect(200);
-      expect(res.body.items).toHaveLength(1);
-      expect(res.body.items[0].system).toBe('wedat');
-    });
-
-    it('links related fields and rules to an article', async () => {
+    it('links required rules to an article', async () => {
       const a = await request(server()).post('/api/v1/wiki/articles').set(auth())
-        .send({ title: 'Ρύθμιση Deeplink', category: 'guide', body: '1. …', fieldIds: [2, 1], ruleIds: [1] }).expect(201);
-      expect(a.body.fields.map((f: any) => f.id)).toEqual([2, 1]);
+        .send({ title: 'Ρύθμιση Deeplink', category: 'guide', body: '1. …', ruleIds: [1] }).expect(201);
       expect(a.body.rules.map((r: any) => r.name)).toEqual(['validateVin']);
+      expect(a.body).not.toHaveProperty('fields');
       const upd = await request(server()).patch(`/api/v1/wiki/articles/${a.body.id}`).set(auth())
-        .send({ fieldIds: [], reason: 'χωρίς πεδία' }).expect(200);
-      expect(upd.body.fields).toEqual([]);
-      expect(upd.body.rules).toHaveLength(1);
+        .send({ ruleIds: [], reason: 'χωρίς rules' }).expect(200);
+      expect(upd.body.rules).toEqual([]);
       await request(server()).post('/api/v1/wiki/articles').set(auth())
-        .send({ title: 'x', category: 'guide', body: '', fieldIds: [99999] }).expect(400);
+        .send({ title: 'x', category: 'guide', body: '', ruleIds: [99999] }).expect(400);
     });
 
     it('stores pasted myClaim / weDAT fields and required rules on an article', async () => {
@@ -250,21 +241,28 @@ describe('Dev Portal API', () => {
       expect(upd.body.myclaimFields).toBe(myclaim);
       expect(upd.body.rules).toHaveLength(2);
 
-      // η αναζήτηση βρίσκει και κείμενο μέσα στα επικολλημένα πεδία
+      // η αναζήτηση βρίσκει και κείμενο μέσα στα επικολλημένα πεδία (Spotlight και λίστα άρθρων)
       const found = await request(server()).get('/api/v1/search?q=deeplinkToken').set(auth()).expect(200);
       expect(found.body.articles.map((x: any) => x.id)).toContain(a.body.id);
+      const listed = await request(server()).get('/api/v1/wiki/articles?search=deeplinkToken').set(auth()).expect(200);
+      expect(listed.body.items.map((x: any) => x.id)).toContain(a.body.id);
     });
 
-    it('summary lists articles and field counts for the sidebar', async () => {
+    it('keeps trailing letters and strips only trailing whitespace from pasted fields', async () => {
+      const a = await request(server()).post('/api/v1/wiki/articles').set(auth())
+        .send({ title: 'Trailing', category: 'general', body: '', wedatFields: 'DossierIds  \n' }).expect(201);
+      expect(a.body.wedatFields).toBe('DossierIds');
+    });
+
+    it('summary lists articles for the sidebar', async () => {
       const res = await request(server()).get('/api/v1/wiki/summary').set(auth()).expect(200);
       expect(res.body.articles.map((a: any) => a.title)).toContain('Ρύθμιση Deeplink');
-      expect(res.body.fieldCounts.myclaim).toBeGreaterThanOrEqual(4);
-      expect(res.body.fieldCounts.wedat).toBeGreaterThanOrEqual(1);
+      expect(res.body).not.toHaveProperty('fieldCounts');
     });
 
-    it('rejects unknown categories and systems', async () => {
+    it('rejects unknown categories; the separate field catalog is gone', async () => {
       await request(server()).post('/api/v1/wiki/articles').set(auth()).send({ title: 'x', category: 'nope', body: '' }).expect(400);
-      await request(server()).get('/api/v1/wiki/fields?system=sap').set(auth()).expect(400);
+      await request(server()).get('/api/v1/wiki/fields').set(auth()).expect(404);
     });
   });
 
@@ -423,15 +421,43 @@ describe('Dev Portal API', () => {
     });
   });
 
+  describe('rulesets that belong directly to a customer', () => {
+    const server = () => app.getHttpServer();
+
+    it('shows a ruleset with no workflow step under the customer, with its trigger', async () => {
+      const rs = await request(server()).post('/api/v1/rulesets').set(auth())
+        .send({ name: 'RS_PartnerAssign', trigger: 'Εκχώρηση συνεργάτη', customerIds: [2], ruleIds: [1] }).expect(201);
+      expect(rs.body.trigger).toBe('Εκχώρηση συνεργάτη');
+      expect(rs.body.customers.map((c: any) => c.customerNumber)).toEqual(['9000002']);
+      expect(rs.body.steps).toEqual([]);
+
+      const cust = await request(server()).get('/api/v1/customers/9000002').set(auth()).expect(200);
+      const found = cust.body.rulesets.find((r: any) => r.id === rs.body.id);
+      expect(found).toMatchObject({ direct: true, trigger: 'Εκχώρηση συνεργάτη', usedIn: [] });
+
+      // ανήκει σε πελάτη → όχι στο «Όλα»
+      const orphans = await request(server()).get('/api/v1/rulesets?withoutCustomer=true&pageSize=100').set(auth()).expect(200);
+      expect(orphans.body.items.map((r: any) => r.id)).not.toContain(rs.body.id);
+
+      // κενό trigger → null, αφαίρεση πελάτη → εμφανίζεται στο «Όλα»
+      const upd = await request(server()).patch(`/api/v1/rulesets/${rs.body.id}`).set(auth())
+        .send({ trigger: '  ', customerIds: [], reason: 'χωρίς πελάτη' }).expect(200);
+      expect(upd.body.trigger).toBeNull();
+      const orphans2 = await request(server()).get('/api/v1/rulesets?withoutCustomer=true&pageSize=100').set(auth()).expect(200);
+      expect(orphans2.body.items.map((r: any) => r.id)).toContain(rs.body.id);
+    });
+  });
+
   describe('spotlight search', () => {
     const server = () => app.getHttpServer();
 
-    it('finds customers, wiki articles and fields in one call', async () => {
+    it('finds customers and wiki articles (also by a field name inside an article) in one call', async () => {
       const byNumber = await request(server()).get('/api/v1/search?q=90000').set(auth()).expect(200);
       expect(byNumber.body.customers.map((c: any) => c.customerNumber)).toEqual(['9000001', '9000002']);
-      const vin = await request(server()).get('/api/v1/search?q=vin').set(auth()).expect(200);
-      expect(vin.body.fields[0].name).toBe('vin');
-      expect(vin.body.articles.map((a: any) => a.title)).toContain('Πώς γράφεται ένα rule');
+      // «needsApproval» υπάρχει μόνο στα επικολλημένα πεδία myClaim του άρθρου
+      const field = await request(server()).get('/api/v1/search?q=needsApproval').set(auth()).expect(200);
+      expect(field.body.articles.map((a: any) => a.title)).toContain('Πώς γράφεται ένα rule');
+      expect(field.body).not.toHaveProperty('fields');
       await request(server()).get('/api/v1/search').set(auth()).expect(400);
     });
   });

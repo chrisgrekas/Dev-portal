@@ -6,13 +6,14 @@ import type { SearchResults } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { CUSTOMER_NUMBER_RE, readRecent } from '../lib/customer';
 import { useDebounced } from '../lib/hooks';
-import { CATEGORY_LABEL, SYSTEM_LABEL } from '../pages/wiki/wiki';
-import { Badge, Icon } from './ui';
+import { CATEGORY_LABEL } from '../pages/wiki/wiki';
+import { Icon } from './ui';
 
 type Item = { key: string; group: string; label: ReactNode; sub?: ReactNode; go: () => void };
 
 /**
- * Global Spotlight (⌘K / Ctrl+K): πελάτες (7ψήφιο ή όνομα), άρθρα wiki, πεδία myClaim/weDAT.
+ * Global Spotlight (⌘K / Ctrl+K): πελάτες (7ψήφιο ή όνομα) και άρθρα wiki
+ * (που βρίσκονται και από τα πεδία myClaim/weDAT μέσα τους).
  * ↑ ↓ για επιλογή, Enter για άνοιγμα, Esc για κλείσιμο.
  */
 export function Spotlight({ onClose }: { onClose: () => void }) {
@@ -77,25 +78,6 @@ export function Spotlight({ onClose }: { onClose: () => void }) {
     }
     (res?.articles ?? []).forEach((a) =>
       out.push({ key: `a${a.id}`, group: 'Wiki', label: a.title, sub: CATEGORY_LABEL[a.category], go: () => go(`/wiki/${a.id}`) }),
-    );
-    (res?.fields ?? []).forEach((f) =>
-      out.push({
-        key: `f${f.id}`,
-        group: 'Πεδία',
-        label: (
-          <>
-            <span className="mono">{f.name}</span>
-            {f.label && <span className="spotlight-muted"> · {f.label}</span>}
-          </>
-        ),
-        sub: (
-          <>
-            <Badge tone="accent">{SYSTEM_LABEL[f.system]}</Badge>
-            {f.type && <Badge>{f.type}</Badge>}
-          </>
-        ),
-        go: () => go(`/wiki/fields/${f.system}?q=${encodeURIComponent(f.name)}`),
-      }),
     );
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
