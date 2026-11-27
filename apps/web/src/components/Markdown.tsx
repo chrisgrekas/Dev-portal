@@ -1,16 +1,41 @@
 import { MouseEvent, useMemo } from 'react';
 import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
+import { SAFE_URI } from '../lib/url';
 import { copyText } from './Code';
 
 const escapeHtml = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/*
+ * Ασφάλεια (XSS) — δύο επίπεδα:
+ *  1. Το marked ΔΕΝ περνάει raw HTML: ό,τι <tag> γράψει ο χρήστης εμφανίζεται ως κείμενο.
+ *  2. Το DOMPurify καθαρίζει το τελικό HTML με αυστηρή λίστα: χωρίς script/iframe/form/style/svg,
+ *     χωρίς inline style/event handlers, links μόνο http(s)/mailto/#/σχετικά.
+ */
+const PURIFY = {
+  FORBID_TAGS: ['style', 'iframe', 'frame', 'object', 'embed', 'form', 'input', 'textarea', 'select', 'svg', 'math', 'link', 'meta', 'base'],
+  FORBID_ATTR: ['style', 'srcset', 'formaction'],
+  ALLOWED_URI_REGEXP: SAFE_URI,
+};
+
+// Εξωτερικά links: νέο tab χωρίς πρόσβαση στο window.opener / referrer.
+DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+  if (node.tagName === 'A' && /^https?:/i.test(node.getAttribute('href') ?? '')) {
+    node.setAttribute('target', '_blank');
+    node.setAttribute('rel', 'noopener noreferrer');
+  }
+});
 
 // Κάθε code block αποκτά κουμπί «Αντιγραφή».
 const md = new Marked({
   gfm: true,
   breaks: false,
   renderer: {
+    // Raw HTML μέσα στο markdown → κείμενο, όχι HTML.
+    html({ text }) {
+      return escapeHtml(text);
+    },
     code({ text, lang }) {
       const language = (lang ?? '').match(/^\S*/)?.[0] ?? '';
       return (
@@ -25,7 +50,7 @@ const md = new Marked({
 
 /** Markdown → ασφαλές HTML (sanitized), με αντιγραφή σε code blocks. */
 export function Markdown({ source }: { source: string }) {
-  const html = useMemo(() => DOMPurify.sanitize(md.parse(source, { async: false }) as string), [source]);
+  const html = useMemo(() => DOMPurify.sanitize(md.parse(source, { async: false }) as string, PURIFY), [source]);
 
   const onClick = (e: MouseEvent<HTMLDivElement>) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.code-copy');

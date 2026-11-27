@@ -1,7 +1,7 @@
 // Τύποι ενεργειών για τα Action Cards των rules. Creatable: οι χρήστες προσθέτουν νέους
 // (π.χ. «Send Email») από τη φόρμα, και μένουν διαθέσιμοι για όλη την ομάδα.
 import { Body, ConflictException, Controller, Get, Module, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { IsIn, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 import { ilike, sql } from 'drizzle-orm';
 import { InjectDb } from '../db/db.module';
@@ -9,16 +9,17 @@ import type { DB } from '../db/client';
 import { ACTION_LAYOUTS, ActionLayout, actionTypes } from '../db/schema';
 import { ChangeLogService } from '../common/changelog.service';
 import { authorOf, CurrentUser, Principal, Roles } from '../auth/auth.decorators';
+import { MAX } from '../common/limits';
 
 class ActionTypeQuery {
-  @ApiPropertyOptional() @IsOptional() @IsString() search?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.short) search?: string;
 }
 class CreateActionTypeDto {
   @ApiProperty({ example: 'Send Email' }) @IsString() @IsNotEmpty() @MaxLength(80) name: string;
   @ApiPropertyOptional({ enum: ACTION_LAYOUTS, default: 'text' }) @IsOptional() @IsIn(ACTION_LAYOUTS) layout?: ActionLayout;
 }
 
-@ApiTags('action-types') @ApiBearerAuth() @ApiSecurity('api-key')
+@ApiTags('action-types') @ApiCookieAuth() @ApiSecurity('api-key')
 @Controller('action-types')
 export class ActionTypesController {
   constructor(@InjectDb() private db: DB, private changes: ChangeLogService) {}

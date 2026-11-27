@@ -8,9 +8,16 @@ import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/bootstrap';
 import { DB } from '../src/db/db.module';
 
+/** Το session cookie από ένα login response (μόνο το «όνομα=τιμή»). */
+const sessionCookie = (res: request.Response) => {
+  const raw = ([] as string[]).concat(res.headers['set-cookie'] ?? []).find((c) => c.startsWith('dp_session='));
+  if (!raw) throw new Error('No session cookie');
+  return raw.split(';')[0];
+};
+
 describe('Dev Portal API', () => {
   let app: INestApplication;
-  let token: string;
+  let cookie: string;
   let db: any;
 
   beforeAll(async () => {
@@ -26,19 +33,23 @@ describe('Dev Portal API', () => {
 
     const res = await request(app.getHttpServer())
       .post('/api/v1/auth/login').send({ email: 'admin@example.com', password: 'admin123' }).expect(200);
-    token = res.body.accessToken;
+    cookie = sessionCookie(res);
   }, 300_000); // migrate + seed μέσω ts-node: αργό σε φακέλους OneDrive / με antivirus
 
   afterAll(async () => { await app.close(); });
 
-  const auth = () => ({ Authorization: `Bearer ${token}` });
+  const auth = () => ({ Cookie: cookie });
 
   describe('auth', () => {
-    it('rejects requests without token or API key', async () => {
+    it('rejects requests without session or API key', async () => {
       await request(app.getHttpServer()).get('/api/v1/rules').expect(401);
     });
-    it('rejects an invalid JWT', async () => {
-      await request(app.getHttpServer()).get('/api/v1/rules').set('Authorization', 'Bearer nope').expect(401);
+    it('rejects an invalid session cookie', async () => {
+      await request(app.getHttpServer()).get('/api/v1/rules').set('Cookie', 'dp_session=nope').expect(401);
+    });
+    it('no longer accepts a Bearer header (the JWT lives only in the HttpOnly cookie)', async () => {
+      const jwt = cookie.split('=')[1];
+      await request(app.getHttpServer()).get('/api/v1/rules').set('Authorization', `Bearer ${jwt}`).expect(401);
     });
     it('rejects an invalid API key', async () => {
       await request(app.getHttpServer()).get('/api/v1/rules').set('X-API-Key', 'dp_wrong').expect(401);
@@ -484,6 +495,154 @@ describe('Dev Portal API', () => {
 
       const all = await request(server()).get('/api/v1/rules?pageSize=100').set(auth()).expect(200);
       expect(all.body.items.map((x: any) => x.name)).toEqual(expect.arrayContaining(['validateVin', 'orphanRule']));
+    });
+  });
+
+  // ---------- Security ----------
+  // Τελευταίο describe: το τελευταίο test εξαντλεί το όριο του login για αυτή την IP.
+  describe('security', () => {
+    const server = () => app.getHttpServer();
+
+    it('login sets an HttpOnly SameSite=Lax cookie and never returns the token or the password hash', async () => {
+      const res = await request(server()).post('/api/v1/auth/login')
+        .send({ email: 'admin@example.com', password: 'admin123' }).expect(200);
+      const raw = ([] as string[]).concat(res.headers['set-cookie'] ?? []).find((c) => c.startsWith('dp_session='))!;
+      expect(raw).toMatch(/HttpOnly/i);
+      expect(raw).toMatch(/SameSite=Lax/i);
+      expect(raw).toMatch(/Path=\/api/i);
+      expect(res.body).toEqual({ user: { id: expect.any(Number), email: 'admin@example.com', role: 'admin' } });
+      expect(JSON.stringify(res.body)).not.toMatch(/passwordHash|accessToken|password_hash/);
+    });
+
+    it('logout clears the session cookie', async () => {
+      const res = await request(server()).post('/api/v1/auth/logout').set(auth()).expect(204);
+      const raw = ([] as string[]).concat(res.headers['set-cookie'] ?? []).find((c) => c.startsWith('dp_session='))!;
+      expect(raw).toMatch(/Expires=Thu, 01 Jan 1970/);
+    });
+
+    it('never exposes password or API key hashes', async () => {
+      const usersRes = await request(server()).get('/api/v1/users').set(auth()).expect(200);
+      const keysRes = await request(server()).get('/api/v1/api-keys').set(auth()).expect(200);
+      const created = await request(server()).post('/api/v1/users').set(auth())
+        .send({ email: 'leak-check@example.com', password: 'longenough1' }).expect(201);
+      for (const body of [usersRes.body, keysRes.body, created.body]) {
+        expect(JSON.stringify(body)).not.toMatch(/passwordHash|password_hash|hashedKey|hashed_key/);
+      }
+    });
+
+    it('sends security headers (helmet) and hides the framework', async () => {
+      const res = await request(server()).get('/api/v1/rules').set(auth()).expect(200);
+      expect(res.headers['x-content-type-options']).toBe('nosniff');
+      expect(res.headers['x-frame-options']).toBe('SAMEORIGIN');
+      expect(res.headers['content-security-policy']).toMatch(/default-src 'self'/);
+      expect(res.headers['content-security-policy']).toMatch(/frame-ancestors 'none'/);
+      expect(res.headers['x-powered-by']).toBeUndefined();
+    });
+
+    it('rejects javascript:, data: and vbscript: URLs in gitUrl', async () => {
+      for (const gitUrl of ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'data:text/html,<script>alert(1)</script>', 'vbscript:msgbox(1)']) {
+        await request(server()).post('/api/v1/customers').set(auth()).send({ customerNumber: '4444444', name: 'X', gitUrl }).expect(400);
+        await request(server()).patch('/api/v1/customers/9000001').set(auth()).send({ gitUrl, reason: 'xss' }).expect(400);
+      }
+    });
+
+    it('rejects oversized fields (MaxLength) and oversized bodies (413)', async () => {
+      const longName = await request(server()).post('/api/v1/rules').set(auth()).send({ name: 'x'.repeat(301), code: 'x' }).expect(400);
+      expect(JSON.stringify(longName.body.message)).toMatch(/name must be shorter than or equal to 300/);
+      const longBody = await request(server()).post('/api/v1/wiki/articles').set(auth())
+        .send({ title: 't', category: 'guide', body: 'x'.repeat(200_001) }).expect(400);
+      expect(JSON.stringify(longBody.body.message)).toMatch(/body must be shorter than or equal to 200000/);
+      await request(server()).post('/api/v1/wiki/articles').set(auth()).set('Content-Type', 'application/json')
+        .send(JSON.stringify({ title: 't', category: 'guide', body: 'x'.repeat(1_100_000) })).expect(413);
+    });
+
+    it('blocks cross-site writes made with the session cookie (CSRF)', async () => {
+      await request(server()).post('/api/v1/environments').set(auth()).set('Origin', 'https://evil.example')
+        .send({ name: 'csrf' }).expect(403);
+      await request(server()).post('/api/v1/environments').set(auth()).set('Sec-Fetch-Site', 'cross-site')
+        .send({ name: 'csrf' }).expect(403);
+      // το portal (επιτρεπόμενο origin) περνάει
+      await request(server()).post('/api/v1/environments').set(auth()).set('Origin', 'http://localhost:5173')
+        .send({ name: 'from-portal' }).expect(201);
+    });
+
+    it('a viewer gets 403 on every write endpoint (RBAC)', async () => {
+      await request(server()).post('/api/v1/users').set(auth())
+        .send({ email: 'viewer@example.com', password: 'viewer-pass-1', role: 'viewer' }).expect(201);
+      const login = await request(server()).post('/api/v1/auth/login')
+        .send({ email: 'viewer@example.com', password: 'viewer-pass-1' }).expect(200);
+      const viewer = { Cookie: sessionCookie(login) };
+
+      // ο viewer διαβάζει κανονικά
+      await request(server()).get('/api/v1/rules').set(viewer).expect(200);
+
+      const writes: [string, string][] = [
+        ['post', '/api/v1/rules'], ['patch', '/api/v1/rules/1'], ['post', '/api/v1/rules/1/versions'],
+        ['post', '/api/v1/rulesets'], ['patch', '/api/v1/rulesets/1'],
+        ['post', '/api/v1/workflows'], ['patch', '/api/v1/workflows/1'], ['post', '/api/v1/workflows/1/steps'],
+        ['patch', '/api/v1/workflows/1/steps/1'], ['post', '/api/v1/workflows/1/transitions'],
+        ['post', '/api/v1/snippets'], ['patch', '/api/v1/snippets/1'],
+        ['post', '/api/v1/wiki/articles'], ['patch', '/api/v1/wiki/articles/1'], ['delete', '/api/v1/wiki/articles/1'],
+        ['post', '/api/v1/action-types'],
+        ['post', '/api/v1/customers'], ['patch', '/api/v1/customers/9000001'],
+        ['post', '/api/v1/environments'],
+        ['post', '/api/v1/users'], ['post', '/api/v1/api-keys'], ['delete', '/api/v1/api-keys/1'],
+      ];
+      for (const [method, path] of writes) {
+        const res = await (request(server()) as any)[method](path).set(viewer).send({});
+        expect([method, path, res.status]).toEqual([method, path, 403]);
+      }
+      // admin-only αναγνώσεις
+      await request(server()).get('/api/v1/users').set(viewer).expect(403);
+      await request(server()).get('/api/v1/api-keys').set(viewer).expect(403);
+
+      // Ο ρόλος διαβάζεται από τη βάση σε κάθε αίτημα: αλλαγή ισχύει αμέσως με το ΙΔΙΟ cookie…
+      await db.execute(sql`update users set role = 'editor' where email = 'viewer@example.com'`);
+      await request(server()).post('/api/v1/action-types').set(viewer).send({ name: 'Role Upgrade Check', layout: 'text' }).expect(201);
+      await db.execute(sql`update users set role = 'viewer' where email = 'viewer@example.com'`);
+      await request(server()).post('/api/v1/action-types').set(viewer).send({ name: 'Role Downgrade Check', layout: 'text' }).expect(403);
+      // …και ένας χρήστης που διαγράφεται χάνει αμέσως την πρόσβαση.
+      await db.execute(sql`delete from users where email = 'viewer@example.com'`);
+      await request(server()).get('/api/v1/rules').set(viewer).expect(401);
+    });
+
+    it('production config fails fast: weak JWT_SECRET, missing or wildcard CORS_ORIGIN; Swagger off', async () => {
+      const { assertSecureConfig } = await import('../src/common/security');
+      const { swaggerEnabled } = await import('../src/bootstrap');
+      const saved = { ...process.env };
+      try {
+        process.env.NODE_ENV = 'production';
+        process.env.CORS_ORIGIN = 'https://portal.example.com';
+        for (const secret of ['', 'change-me-to-a-long-random-string-xxxxxxxxxxxx', 'short-secret']) {
+          process.env.JWT_SECRET = secret;
+          expect(() => assertSecureConfig()).toThrow(/JWT_SECRET/);
+        }
+        process.env.JWT_SECRET = 'a'.repeat(48);
+        expect(() => assertSecureConfig()).not.toThrow();
+        process.env.CORS_ORIGIN = '*';
+        expect(() => assertSecureConfig()).toThrow(/CORS_ORIGIN/);
+        delete process.env.CORS_ORIGIN;
+        expect(() => assertSecureConfig()).toThrow(/CORS_ORIGIN/);
+
+        delete process.env.ENABLE_SWAGGER;
+        expect(swaggerEnabled()).toBe(false);
+        process.env.ENABLE_SWAGGER = 'true';
+        expect(swaggerEnabled()).toBe(true);
+      } finally {
+        process.env = saved;
+      }
+    });
+
+    it('rate-limits login attempts per IP (429 after 5 per minute)', async () => {
+      const statuses: number[] = [];
+      for (let i = 0; i < 8; i++) {
+        const res = await request(server()).post('/api/v1/auth/login').send({ email: 'admin@example.com', password: `wrong-${i}` });
+        statuses.push(res.status);
+      }
+      expect(statuses).toContain(401);
+      expect(statuses[statuses.length - 1]).toBe(429);
+      // ακόμα και ο σωστός κωδικός μπλοκάρεται μέχρι να λήξει το παράθυρο
+      await request(server()).post('/api/v1/auth/login').send({ email: 'admin@example.com', password: 'admin123' }).expect(429);
     });
   });
 });

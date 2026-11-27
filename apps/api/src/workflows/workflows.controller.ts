@@ -1,11 +1,11 @@
 import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiOperation, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { authorOf, CurrentUser, Principal, Roles } from '../auth/auth.decorators';
 import { ListQuery } from '../common/pagination';
 import { CreateStepDto, CreateTransitionDto, CreateWorkflowDto, UpdateStepDto, UpdateWorkflowDto } from './workflows.dto';
 import { WorkflowsService } from './workflows.service';
 
-@ApiTags('workflows') @ApiBearerAuth() @ApiSecurity('api-key')
+@ApiTags('workflows') @ApiCookieAuth() @ApiSecurity('api-key')
 @Controller('workflows')
 export class WorkflowsController {
   constructor(private svc: WorkflowsService) {}

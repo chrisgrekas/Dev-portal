@@ -11,6 +11,7 @@ import { count, dayKey, formatDateTime, formatDay, formatTime, timeAgo } from '.
 import { describeAction, ENTITY_LABEL, ENTITY_ROUTE } from '../../lib/history';
 import { CUSTOMER_NUMBER_RE, pushRecent } from '../../lib/customer';
 import { useEnvironments, useTitle } from '../../lib/hooks';
+import { safeHttpUrl } from '../../lib/url';
 import { NewRuleSheet } from '../rules/RuleSheets';
 import { RulesetSheet } from '../rulesets/RulesetSheet';
 import { WorkflowSheet } from '../workflows/WorkflowSheets';
@@ -50,13 +51,24 @@ function NumberBadge({ value }: { value: string }) {
 
 function GitPill({ url }: { url: string }) {
   const display = url.replace(/^https?:\/\//, '').replace(/\.git$/, '').replace(/\/$/, '');
+  // Μόνο http(s) γίνεται link (το API ήδη το ελέγχει· εδώ δεύτερη γραμμή άμυνας για παλιά δεδομένα).
+  const href = safeHttpUrl(url);
+  const content = (
+    <>
+      <Icon name="git" size={14} />
+      <span className="git-pill-text">{display}</span>
+      {href && <Icon name="external" size={12} />}
+    </>
+  );
   return (
     <span className="git-pill">
-      <a href={url} target="_blank" rel="noopener noreferrer" title={url}>
-        <Icon name="git" size={14} />
-        <span className="git-pill-text">{display}</span>
-        <Icon name="external" size={12} />
-      </a>
+      {href ? (
+        <a href={href} target="_blank" rel="noopener noreferrer" title={url}>
+          {content}
+        </a>
+      ) : (
+        <span title={url}>{content}</span>
+      )}
       <CopyIcon text={url} label="Αντιγραφή Git URL" />
     </span>
   );

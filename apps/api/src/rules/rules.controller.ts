@@ -1,11 +1,11 @@
 import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiOperation, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { authorOf, CurrentUser, Principal, Roles } from '../auth/auth.decorators';
 import { ListQuery } from '../common/pagination';
 import { CreateRuleDto, CreateVersionDto, UpdateRuleDto } from './rules.dto';
 import { RulesService } from './rules.service';
 
-@ApiTags('rules') @ApiBearerAuth() @ApiSecurity('api-key')
+@ApiTags('rules') @ApiCookieAuth() @ApiSecurity('api-key')
 @Controller('rules')
 export class RulesController {
   constructor(private svc: RulesService) {}

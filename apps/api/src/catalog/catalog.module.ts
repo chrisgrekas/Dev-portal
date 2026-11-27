@@ -3,9 +3,9 @@
 //   GET /customers/:customerNumber          → workflows, rules, rulesets (μέσω workflows)
 //   GET /customers/:customerNumber/history  → μόνο οι αλλαγές που αφορούν τον πελάτη
 import { BadRequestException, Body, ConflictException, Controller, Get, Module, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsInt, IsNotEmpty, IsOptional, IsString, IsUrl, Matches, Max, Min, ValidateIf } from 'class-validator';
+import { IsInt, IsNotEmpty, IsOptional, IsString, IsUrl, Matches, Max, Min, ValidateIf, MaxLength } from 'class-validator';
 import { and, desc, eq, exists, ilike, inArray, or, sql, SQL } from 'drizzle-orm';
 import { InjectDb } from '../db/db.module';
 import type { DB } from '../db/client';
@@ -16,6 +16,7 @@ import {
 import { ListQuery, offset } from '../common/pagination';
 import { ChangeLogService } from '../common/changelog.service';
 import { authorOf, CurrentUser, Principal, Roles } from '../auth/auth.decorators';
+import { MAX } from '../common/limits';
 
 const NUMBER_MESSAGE = 'customerNumber must be exactly 7 digits';
 const GIT_MESSAGE = 'gitUrl must be a valid http(s) URL';
@@ -23,18 +24,18 @@ const GIT_URL_OPTIONS = { require_protocol: true, protocols: ['http', 'https'], 
 
 class CreateCustomerDto {
   @ApiProperty({ example: '3131411', description: 'Ακριβώς 7 ψηφία' })
-  @IsString() @Matches(CUSTOMER_NUMBER_RE, { message: NUMBER_MESSAGE }) customerNumber: string;
-  @ApiProperty() @IsString() @IsNotEmpty() name: string;
+  @IsString() @MaxLength(MAX.short) @Matches(CUSTOMER_NUMBER_RE, { message: NUMBER_MESSAGE }) customerNumber: string;
+  @ApiProperty() @IsString() @MaxLength(MAX.short) @IsNotEmpty() name: string;
   @ApiPropertyOptional({ example: 'https://git.example.com/dat/atlantiki' })
-  @IsOptional() @ValidateIf((o) => o.gitUrl !== '') @IsUrl(GIT_URL_OPTIONS, { message: GIT_MESSAGE }) gitUrl?: string;
+  @IsOptional() @ValidateIf((o) => o.gitUrl !== '') @MaxLength(MAX.url) @IsUrl(GIT_URL_OPTIONS, { message: GIT_MESSAGE }) gitUrl?: string;
 }
 class UpdateCustomerDto {
   @ApiPropertyOptional({ description: 'Νέος αριθμός (ακριβώς 7 ψηφία)' })
-  @IsOptional() @IsString() @Matches(CUSTOMER_NUMBER_RE, { message: NUMBER_MESSAGE }) customerNumber?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() @IsNotEmpty() name?: string;
+  @IsOptional() @IsString() @MaxLength(MAX.short) @Matches(CUSTOMER_NUMBER_RE, { message: NUMBER_MESSAGE }) customerNumber?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.short) @IsNotEmpty() name?: string;
   @ApiPropertyOptional({ nullable: true, description: 'Κενό ή null → αφαιρείται' })
-  @IsOptional() @ValidateIf((o) => o.gitUrl !== '') @IsUrl(GIT_URL_OPTIONS, { message: GIT_MESSAGE }) gitUrl?: string | null;
-  @ApiProperty() @IsString() @IsNotEmpty() reason: string;
+  @IsOptional() @ValidateIf((o) => o.gitUrl !== '') @MaxLength(MAX.url) @IsUrl(GIT_URL_OPTIONS, { message: GIT_MESSAGE }) gitUrl?: string | null;
+  @ApiProperty() @IsString() @MaxLength(MAX.text) @IsNotEmpty() reason: string;
 }
 class HistoryQuery {
   @ApiPropertyOptional({ default: 1 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) page: number = 1;
@@ -43,10 +44,10 @@ class HistoryQuery {
   @IsOptional() @Type(() => Number) @IsInt() environmentId?: number;
 }
 class CreateEnvironmentDto {
-  @ApiProperty({ example: 'test' }) @IsString() @IsNotEmpty() name: string;
+  @ApiProperty({ example: 'test' }) @IsString() @MaxLength(MAX.short) @IsNotEmpty() name: string;
 }
 
-@ApiTags('customers') @ApiBearerAuth() @ApiSecurity('api-key')
+@ApiTags('customers') @ApiCookieAuth() @ApiSecurity('api-key')
 @Controller('customers')
 export class CustomersController {
   constructor(@InjectDb() private db: DB, private changes: ChangeLogService) {}
@@ -206,7 +207,7 @@ export class CustomersController {
   }
 }
 
-@ApiTags('environments') @ApiBearerAuth() @ApiSecurity('api-key')
+@ApiTags('environments') @ApiCookieAuth() @ApiSecurity('api-key')
 @Controller('environments')
 export class EnvironmentsController {
   constructor(@InjectDb() private db: DB) {}

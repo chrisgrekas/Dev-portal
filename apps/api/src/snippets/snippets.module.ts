@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Injectable, Module, NotFoundException, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
-import { ArrayUnique, IsArray, IsInt, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { ApiCookieAuth, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { ArrayUnique, IsArray, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 import { and, eq, exists, ilike, or, sql } from 'drizzle-orm';
 import { InjectDb } from '../db/db.module';
 import type { DB } from '../db/client';
@@ -9,23 +9,24 @@ import { ChangeLogService } from '../common/changelog.service';
 import { ListQuery, offset } from '../common/pagination';
 import { setLinks } from '../common/links';
 import { authorOf, CurrentUser, Principal, Roles } from '../auth/auth.decorators';
+import { MAX } from '../common/limits';
 
 class CreateSnippetDto {
-  @ApiProperty() @IsString() @IsNotEmpty() title: string;
-  @ApiPropertyOptional({ description: 'Σε τι χρησιμεύει' }) @IsOptional() @IsString() description?: string;
-  @ApiProperty() @IsString() @IsNotEmpty() code: string;
-  @ApiPropertyOptional({ default: 'javascript' }) @IsOptional() @IsString() language?: string;
+  @ApiProperty() @IsString() @MaxLength(MAX.short) @IsNotEmpty() title: string;
+  @ApiPropertyOptional({ description: 'Σε τι χρησιμεύει' }) @IsOptional() @IsString() @MaxLength(MAX.text) description?: string;
+  @ApiProperty() @IsString() @MaxLength(MAX.long) @IsNotEmpty() code: string;
+  @ApiPropertyOptional({ default: 'javascript' }) @IsOptional() @IsString() @MaxLength(MAX.short) language?: string;
   @ApiPropertyOptional({ type: [Number] }) @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) customerIds?: number[];
   @ApiPropertyOptional({ type: [Number] }) @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) environmentIds?: number[];
 }
 class UpdateSnippetDto {
-  @ApiPropertyOptional() @IsOptional() @IsString() @IsNotEmpty() title?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() description?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() @IsNotEmpty() code?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() language?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.short) @IsNotEmpty() title?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.text) description?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.long) @IsNotEmpty() code?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.short) language?: string;
   @ApiPropertyOptional({ type: [Number] }) @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) customerIds?: number[];
   @ApiPropertyOptional({ type: [Number] }) @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) environmentIds?: number[];
-  @ApiProperty() @IsString() @IsNotEmpty() reason: string;
+  @ApiProperty() @IsString() @MaxLength(MAX.text) @IsNotEmpty() reason: string;
 }
 
 @Injectable()
@@ -77,7 +78,7 @@ export class SnippetsService {
   }
 }
 
-@ApiTags('snippets') @ApiBearerAuth() @ApiSecurity('api-key')
+@ApiTags('snippets') @ApiCookieAuth() @ApiSecurity('api-key')
 @Controller('snippets')
 export class SnippetsController {
   constructor(private svc: SnippetsService) {}

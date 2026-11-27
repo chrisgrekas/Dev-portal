@@ -1,7 +1,7 @@
 // Global Spotlight (⌘K): μία κλήση, αποτελέσματα από πελάτες και άρθρα wiki
 // (τα άρθρα βρίσκονται και από τα επικολλημένα πεδία myClaim / weDAT τους).
 import { Controller, Get, Injectable, Module, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiProperty, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiOperation, ApiProperty, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
 import { ilike, or, sql } from 'drizzle-orm';
 import { InjectDb } from '../db/db.module';
@@ -36,7 +36,7 @@ export class SearchService {
   }
 }
 
-@ApiTags('search') @ApiBearerAuth() @ApiSecurity('api-key')
+@ApiTags('search') @ApiCookieAuth() @ApiSecurity('api-key')
 @Controller('search')
 export class SearchController {
   constructor(private svc: SearchService) {}

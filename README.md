@@ -48,8 +48,8 @@
 Κλικ σε βήμα → τα rulesets και rules του.
 
 ## Stack
-- **Web:** React + Vite + TypeScript, TanStack Query, React Router. Minimal design με Apple αισθητική, light/dark αυτόματα
-- **API:** NestJS + TypeScript
+- **Web:** React + Vite + TypeScript, TanStack Query, React Router 7. Minimal design με Apple αισθητική, light/dark αυτόματα
+- **API:** NestJS 11 (Express 5) + TypeScript
 - **Βάση:** PostgreSQL + Drizzle ORM (καθαρή TypeScript, migrations ως αρχεία SQL στο `apps/api/drizzle/`)
 - **Auth:** JWT για χρήστες, `X-API-Key` για συστήματα
 - Χωρίς Docker
@@ -90,8 +90,8 @@ npm run db:seed      # ΨΕΥΤΙΚΑ δεδομένα — σβήνει ό,τι 
 npm run api
 ```
 - API: http://localhost:3000/api/v1
-- **Swagger:** http://localhost:3000/api/docs → πάτα *Authorize*
-- Login δοκιμής: `admin@example.com` / `admin123` (από το `POST /auth/login`)
+- **Swagger:** http://localhost:3000/api/docs → τρέξε `POST /auth/login` (το session cookie μπαίνει αυτόματα) ή *Authorize* με `X-API-Key`
+- Login δοκιμής: `admin@example.com` / `admin123` — **μόνο για τοπική χρήση**, άλλαξέ το πριν ανέβει σε server
 
 Σε δεύτερο τερματικό:
 ```bash
@@ -116,12 +116,35 @@ npm run web
   Η βάση έχει trigger που μπλοκάρει UPDATE/DELETE στο `rule_versions` — ακόμα κι αν κάποιος γράψει SQL με το χέρι.
 - **Κάθε αλλαγή γράφει αυτόματα στο ιστορικό** (`/changelog`) με author και reason, στην ίδια transaction.
 - **Το `reason` είναι υποχρεωτικό** σε κάθε αλλαγή.
-- **Κανένα endpoint χωρίς auth**, εκτός από το login.
+- **Κανένα endpoint χωρίς auth**, εκτός από login / logout.
 - Ρόλοι: `viewer` (μόνο ανάγνωση), `editor` (και εγγραφή), `admin` (και χρήστες/API keys).
+  Default-deny: εγγραφή σε endpoint χωρίς `@Roles` επιτρέπεται μόνο σε admin/editor.
+
+## Ασφάλεια
+| Τι | Πώς |
+|---|---|
+| Συνεδρία | JWT σε cookie `dp_session`: `HttpOnly` (δεν το βλέπει JavaScript → ένα XSS δεν κλέβει το token), `SameSite=Lax`, `Secure` σε production, 12 ώρες. `POST /auth/logout` το σβήνει. Συστήματα/scripts: `X-API-Key`. |
+| CSRF | `SameSite=Lax` + εγγραφές με cookie από ξένο `Origin` / `Sec-Fetch-Site: cross-site` → 403. |
+| Brute-force | Rate limit ανά IP: 100 αιτήματα/λεπτό γενικά, **5 προσπάθειες login/λεπτό** (`THROTTLE_LIMIT`, `LOGIN_THROTTLE_LIMIT`). Ο χρόνος απάντησης του login δεν μαρτυρά αν υπάρχει το email. |
+| Secrets | Με `NODE_ENV=production` το API **δεν ξεκινά** αν το `JWT_SECRET` λείπει / είναι «change-me…» / < 32 χαρακτήρες, ή αν λείπει το `CORS_ORIGIN` ή είναι `*`. Κανένα endpoint δεν επιστρέφει `passwordHash` / `hashedKey`. |
+| Σφάλματα | Τα μη αναμενόμενα σφάλματα (βάση κ.λπ.) γράφονται στο log του server· ο client παίρνει μόνο `500 Internal server error`. |
+| XSS | Markdown: το raw HTML εμφανίζεται ως κείμενο + DOMPurify με αυστηρή λίστα (χωρίς script/iframe/form/style, links μόνο http(s)/mailto). `gitUrl`: μόνο `http(s)://` (API + frontend). |
+| Injection | Όλα τα queries μέσω Drizzle με παραμέτρους (κανένα `sql.raw`). |
+| Μεγέθη | Σώμα αιτήματος έως 1 MB (413)· κάθε πεδίο κειμένου έχει `MaxLength` (`src/common/limits.ts`). |
+| Headers | `helmet`: CSP, `X-Content-Type-Options`, `X-Frame-Options`, HSTS (production)· χωρίς `X-Powered-By`. |
+| Swagger | Κλειστό σε production (εκτός αν `ENABLE_SWAGGER=true`). |
+| Frontend build | Χωρίς source maps· CSP `<meta>` στο `index.html`· μόνο το δημόσιο `VITE_API_URL` μπαίνει στο bundle. |
+| Εξαρτήσεις | NestJS 11 (Express 5), React Router 7 — `npm audit`: 0 ευπάθειες. Τρέχε `npm audit --omit=dev` πριν από κάθε ανέβασμα. |
+
+### Ανέβασμα σε server — checklist
+1. `apps/api/.env`: `NODE_ENV=production`, νέο `JWT_SECRET` (`node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`), `CORS_ORIGIN=https://<portal>`, `TRUST_PROXY=1` αν υπάρχει reverse proxy, κωδικός βάσης ≠ `portal`.
+2. Άλλαξε τον κωδικό του `admin@example.com` (ή φτιάξε νέο admin και σβήσε τον δοκιμαστικό). **Μην τρέξεις `db:seed` στον server.**
+3. Σέρβιρε το portal και το API από το **ίδιο origin** μέσω HTTPS (π.χ. nginx: `/` → `apps/web/dist`, `/api` → `localhost:3000`). Έτσι το cookie μένει first-party.
+4. Ο web server να στέλνει και ως headers: `Content-Security-Policy` (ίδιο με το `<meta>` + `frame-ancestors 'none'`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Strict-Transport-Security`.
 - `myclaimId` + `source` (manual/sync) υπάρχουν ήδη για τον μελλοντικό συγχρονισμό με το myClaim.
 
 ## Βασικά endpoints
-- `POST /auth/login` → JWT
+- `POST /auth/login` → βάζει το HttpOnly session cookie (το body έχει μόνο τον χρήστη) · `POST /auth/logout` · `GET /auth/me`
 - `GET /customers/:customerNumber` → ο πελάτης με workflows, rules, rulesets (μέσω workflows) και snippets
 - `GET /customers?search=` → αναζήτηση (ο αριθμός ταιριάζει από την αρχή, το όνομα οπουδήποτε)
 - `PATCH /customers/:customerNumber` → όνομα / αριθμός / `gitUrl` (με `reason`)

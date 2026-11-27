@@ -1,29 +1,13 @@
+// Η συνεδρία ζει σε HttpOnly cookie που βάζει ο server στο login: το JavaScript δεν βλέπει ποτέ το token
+// (άρα ένα XSS δεν μπορεί να το κλέψει). Ο browser το στέλνει μόνος του σε κάθε αίτημα.
 const BASE = import.meta.env.VITE_API_URL ?? '/api/v1';
-const TOKEN_KEY = 'devportal.token';
 
-export const tokenStore = {
-  get(): string | null {
-    try {
-      return localStorage.getItem(TOKEN_KEY);
-    } catch {
-      return null;
-    }
-  },
-  set(token: string) {
-    try {
-      localStorage.setItem(TOKEN_KEY, token);
-    } catch {
-      /* storage μπλοκαρισμένο — η συνεδρία κρατάει μέχρι το refresh */
-    }
-  },
-  clear() {
-    try {
-      localStorage.removeItem(TOKEN_KEY);
-    } catch {
-      /* ignore */
-    }
-  },
-};
+// Παλιές εκδόσεις κρατούσαν το JWT στο localStorage — το σβήνουμε αν έχει μείνει.
+try {
+  localStorage.removeItem('devportal.token');
+} catch {
+  /* storage μπλοκαρισμένο */
+}
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -48,8 +32,6 @@ export async function api<T>(
   }
 
   const headers: Record<string, string> = { Accept: 'application/json' };
-  const token = tokenStore.get();
-  if (token) headers.Authorization = `Bearer ${token}`;
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
 
   let res: Response;
@@ -58,12 +40,14 @@ export async function api<T>(
       method: opts.method ?? 'GET',
       headers,
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      credentials: 'include', // στέλνει το session cookie και όταν το API είναι σε άλλο origin (VITE_API_URL)
     });
   } catch {
     throw new ApiError(0, 'Δεν υπάρχει σύνδεση με τον server.');
   }
 
-  if (res.status === 401 && token) onUnauthorized();
+  // Η συνεδρία έληξε ενώ ο χρήστης δούλευε → πίσω στο login (όχι για τα ίδια τα login / me).
+  if (res.status === 401 && !path.startsWith('/auth/')) onUnauthorized();
 
   if (!res.ok) {
     let message = res.statusText;
@@ -82,6 +66,8 @@ export async function api<T>(
 
 const KNOWN: Record<string, string> = {
   'Invalid credentials': 'Λάθος email ή κωδικός.',
+  'ThrottlerException: Too Many Requests': 'Πολλές προσπάθειες. Περίμενε ένα λεπτό και δοκίμασε ξανά.',
+  'Cross-site request blocked': 'Το αίτημα μπλοκαρίστηκε για λόγους ασφαλείας.',
   'Code is identical to the current version': 'Ο κώδικας είναι ίδιος με την τρέχουσα έκδοση.',
   'User exists': 'Υπάρχει ήδη χρήστης με αυτό το email.',
   'Customer number already exists': 'Υπάρχει ήδη πελάτης με αυτόν τον αριθμό.',
@@ -97,6 +83,8 @@ export function errorMessage(e: unknown): string {
     if (e.status === 401) return 'Η συνεδρία έληξε. Συνδέσου ξανά.';
     if (e.status === 403) return 'Δεν έχεις δικαίωμα για αυτή την ενέργεια.';
     if (e.status === 404) return 'Δεν βρέθηκε.';
+    if (e.status === 413) return 'Το περιεχόμενο είναι πολύ μεγάλο.';
+    if (e.status === 429) return 'Πολλές προσπάθειες. Περίμενε ένα λεπτό και δοκίμασε ξανά.';
     if (e.status >= 500) return 'Σφάλμα του server. Δοκίμασε ξανά σε λίγο.';
     return e.message;
   }

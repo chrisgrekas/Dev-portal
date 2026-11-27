@@ -1,43 +1,44 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { ArrayUnique, IsArray, IsInt, IsNotEmpty, IsObject, IsOptional, IsString } from 'class-validator';
+import { ArrayUnique, IsArray, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, MaxLength } from 'class-validator';
+import { MAX } from '../common/limits';
 
 export class CreateWorkflowDto {
-  @ApiProperty() @IsString() @IsNotEmpty() name: string;
+  @ApiProperty() @IsString() @MaxLength(MAX.short) @IsNotEmpty() name: string;
   @ApiProperty({ description: 'Πότε ενεργοποιείται αυτό το workflow', example: 'Φάκελος χωρίς deeplink' })
-  @IsString() @IsNotEmpty() trigger: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() description?: string;
+  @IsString() @MaxLength(MAX.text) @IsNotEmpty() trigger: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.text) description?: string;
   @ApiPropertyOptional() @IsOptional() @IsInt() environmentId?: number;
   @ApiPropertyOptional({ type: [Number] }) @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) customerIds?: number[];
   @ApiPropertyOptional() @IsOptional() @IsObject() extra?: Record<string, unknown>;
-  @ApiPropertyOptional() @IsOptional() @IsString() reason?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.text) reason?: string;
 }
 
 export class UpdateWorkflowDto {
-  @ApiPropertyOptional() @IsOptional() @IsString() @IsNotEmpty() name?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() @IsNotEmpty() trigger?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() description?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.short) @IsNotEmpty() name?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.text) @IsNotEmpty() trigger?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.text) description?: string;
   @ApiPropertyOptional() @IsOptional() @IsInt() environmentId?: number;
   @ApiPropertyOptional({ type: [Number] }) @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) customerIds?: number[];
   @ApiPropertyOptional() @IsOptional() @IsObject() extra?: Record<string, unknown>;
-  @ApiProperty() @IsString() @IsNotEmpty() reason: string;
+  @ApiProperty() @IsString() @MaxLength(MAX.text) @IsNotEmpty() reason: string;
 }
 
 export class CreateStepDto {
-  @ApiProperty() @IsString() @IsNotEmpty() name: string;
+  @ApiProperty() @IsString() @MaxLength(MAX.short) @IsNotEmpty() name: string;
   @ApiPropertyOptional() @IsOptional() @IsInt() order?: number;
   @ApiPropertyOptional({ description: 'Σημειώσεις: πώς αλλάζει η κατάσταση, τι καλείται κ.λπ.' })
-  @IsOptional() @IsString() description?: string;
+  @IsOptional() @IsString() @MaxLength(MAX.text) description?: string;
 }
 
 export class UpdateStepDto {
-  @ApiPropertyOptional() @IsOptional() @IsString() @IsNotEmpty() name?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.short) @IsNotEmpty() name?: string;
   @ApiPropertyOptional() @IsOptional() @IsInt() order?: number;
-  @ApiPropertyOptional() @IsOptional() @IsString() description?: string;
-  @ApiProperty() @IsString() @IsNotEmpty() reason: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.text) description?: string;
+  @ApiProperty() @IsString() @MaxLength(MAX.text) @IsNotEmpty() reason: string;
 }
 
 export class CreateTransitionDto {
   @ApiProperty() @IsInt() fromStepId: number;
   @ApiProperty() @IsInt() toStepId: number;
-  @ApiPropertyOptional() @IsOptional() @IsString() label?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.short) label?: string;
 }

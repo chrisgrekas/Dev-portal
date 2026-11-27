@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Injectable, Module, NotFoundException, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
-import { ArrayUnique, IsArray, IsInt, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { ApiCookieAuth, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { ArrayUnique, IsArray, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 import { and, asc, eq, exists, ilike, or, sql } from 'drizzle-orm';
 import { InjectDb } from '../db/db.module';
 import type { DB } from '../db/client';
@@ -9,31 +9,32 @@ import { ChangeLogService } from '../common/changelog.service';
 import { ListQuery, offset } from '../common/pagination';
 import { setLinks } from '../common/links';
 import { authorOf, CurrentUser, Principal, Roles } from '../auth/auth.decorators';
+import { MAX } from '../common/limits';
 
 /** Κενό ή μόνο κενά → null. */
 const blankToNull = (v?: string) => (v === undefined ? undefined : v.trim() || null);
 
 class CreateRulesetDto {
-  @ApiProperty() @IsString() @IsNotEmpty() name: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() description?: string;
+  @ApiProperty() @IsString() @MaxLength(MAX.short) @IsNotEmpty() name: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.text) description?: string;
   @ApiPropertyOptional({ description: 'Πότε τρέχει, αν όχι (μόνο) σε βήμα workflow — π.χ. «Εκχώρηση συνεργάτη»' })
-  @IsOptional() @IsString() trigger?: string;
+  @IsOptional() @IsString() @MaxLength(MAX.text) trigger?: string;
   @ApiPropertyOptional({ type: [Number], description: 'Πελάτες που έχουν το ruleset απευθείας' })
   @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) customerIds?: number[];
   @ApiPropertyOptional({ type: [Number], description: 'Βήματα workflow όπου τρέχει' })
   @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) stepIds?: number[];
   @ApiPropertyOptional({ type: [Number], description: 'Rules με τη σειρά εκτέλεσης' })
   @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) ruleIds?: number[];
-  @ApiPropertyOptional() @IsOptional() @IsString() reason?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.text) reason?: string;
 }
 class UpdateRulesetDto {
-  @ApiPropertyOptional() @IsOptional() @IsString() @IsNotEmpty() name?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() description?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() trigger?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.short) @IsNotEmpty() name?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.text) description?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.text) trigger?: string;
   @ApiPropertyOptional({ type: [Number] }) @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) customerIds?: number[];
   @ApiPropertyOptional({ type: [Number] }) @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) stepIds?: number[];
   @ApiPropertyOptional({ type: [Number] }) @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) ruleIds?: number[];
-  @ApiProperty() @IsString() @IsNotEmpty() reason: string;
+  @ApiProperty() @IsString() @MaxLength(MAX.text) @IsNotEmpty() reason: string;
 }
 
 @Injectable()
@@ -111,7 +112,7 @@ export class RulesetsService {
   }
 }
 
-@ApiTags('rulesets') @ApiBearerAuth() @ApiSecurity('api-key')
+@ApiTags('rulesets') @ApiCookieAuth() @ApiSecurity('api-key')
 @Controller('rulesets')
 export class RulesetsController {
   constructor(private svc: RulesetsService) {}

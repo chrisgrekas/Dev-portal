@@ -4,8 +4,8 @@ import {
   BadRequestException, Body, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, ParseIntPipe,
   Patch, Post, Query,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
-import { ArrayUnique, IsArray, IsIn, IsInt, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { ApiCookieAuth, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { ArrayUnique, IsArray, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 import { and, asc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { InjectDb } from '../db/db.module';
 import type { DB } from '../db/client';
@@ -13,6 +13,7 @@ import { rules, wikiArticleRules, wikiArticles } from '../db/schema';
 import { ChangeLogService } from '../common/changelog.service';
 import { ListQuery, offset } from '../common/pagination';
 import { authorOf, CurrentUser, Principal, Roles } from '../auth/auth.decorators';
+import { MAX } from '../common/limits';
 
 const CATEGORIES = ['guide', 'general', 'rules'] as const;
 type Category = (typeof CATEGORIES)[number];
@@ -25,26 +26,26 @@ class ArticleQuery extends ListQuery {
   @ApiPropertyOptional({ enum: CATEGORIES }) @IsOptional() @IsIn(CATEGORIES) category?: Category;
 }
 class CreateArticleDto {
-  @ApiProperty() @IsString() @IsNotEmpty() title: string;
+  @ApiProperty() @IsString() @MaxLength(MAX.short) @IsNotEmpty() title: string;
   @ApiProperty({ enum: CATEGORIES }) @IsIn(CATEGORIES) category: Category;
-  @ApiProperty({ description: 'Markdown' }) @IsString() body: string;
+  @ApiProperty({ description: 'Markdown' }) @IsString() @MaxLength(MAX.long) body: string;
   @ApiPropertyOptional({ type: [Number], description: 'Σχετικά rules (με σειρά)' })
   @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) ruleIds?: number[];
   @ApiPropertyOptional({ description: 'Πεδία myClaim, όπως επικολλώνται (ελεύθερο κείμενο). Κενό → αφαιρείται.' })
-  @IsOptional() @IsString() myclaimFields?: string;
+  @IsOptional() @IsString() @MaxLength(MAX.long) myclaimFields?: string;
   @ApiPropertyOptional({ description: 'Πεδία weDAT, όπως επικολλώνται (ελεύθερο κείμενο). Κενό → αφαιρείται.' })
-  @IsOptional() @IsString() wedatFields?: string;
+  @IsOptional() @IsString() @MaxLength(MAX.long) wedatFields?: string;
 }
 class UpdateArticleDto {
-  @ApiPropertyOptional() @IsOptional() @IsString() @IsNotEmpty() title?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.short) @IsNotEmpty() title?: string;
   @ApiPropertyOptional({ enum: CATEGORIES }) @IsOptional() @IsIn(CATEGORIES) category?: Category;
-  @ApiPropertyOptional() @IsOptional() @IsString() body?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.long) body?: string;
   @ApiPropertyOptional({ type: [Number] }) @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) ruleIds?: number[];
   @ApiPropertyOptional({ description: 'Πεδία myClaim, όπως επικολλώνται (ελεύθερο κείμενο). Κενό → αφαιρείται.' })
-  @IsOptional() @IsString() myclaimFields?: string;
+  @IsOptional() @IsString() @MaxLength(MAX.long) myclaimFields?: string;
   @ApiPropertyOptional({ description: 'Πεδία weDAT, όπως επικολλώνται (ελεύθερο κείμενο). Κενό → αφαιρείται.' })
-  @IsOptional() @IsString() wedatFields?: string;
-  @ApiProperty() @IsString() @IsNotEmpty() reason: string;
+  @IsOptional() @IsString() @MaxLength(MAX.long) wedatFields?: string;
+  @ApiProperty() @IsString() @MaxLength(MAX.text) @IsNotEmpty() reason: string;
 }
 
 // ---------- Service ----------
@@ -150,14 +151,14 @@ export class WikiService {
 }
 
 // ---------- Controllers ----------
-@ApiTags('wiki') @ApiBearerAuth() @ApiSecurity('api-key')
+@ApiTags('wiki') @ApiCookieAuth() @ApiSecurity('api-key')
 @Controller('wiki')
 export class WikiSummaryController {
   constructor(private svc: WikiService) {}
   @Get('summary') summary() { return this.svc.summary(); }
 }
 
-@ApiTags('wiki') @ApiBearerAuth() @ApiSecurity('api-key')
+@ApiTags('wiki') @ApiCookieAuth() @ApiSecurity('api-key')
 @Controller('wiki/articles')
 export class WikiArticlesController {
   constructor(private svc: WikiService) {}

@@ -4,6 +4,7 @@ import {
   ArrayMaxSize, ArrayUnique, IsArray, IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, MaxLength, ValidateNested,
 } from 'class-validator';
 import { ACTION_LAYOUTS, ActionLayout } from '../db/schema';
+import { MAX } from '../common/limits';
 
 /** Μία ενέργεια (Action Card). Τα πεδία που χρησιμοποιούνται εξαρτώνται από το layout. */
 export class RuleActionDto {
@@ -11,39 +12,39 @@ export class RuleActionDto {
   @IsString() @IsNotEmpty() @MaxLength(64) id: string;
   @ApiProperty({ example: 'Call Up URL' }) @IsString() @IsNotEmpty() @MaxLength(80) typeName: string;
   @ApiProperty({ enum: ACTION_LAYOUTS }) @IsIn(ACTION_LAYOUTS) layout: ActionLayout;
-  @ApiPropertyOptional({ example: 'Generate Token' }) @IsOptional() @IsString() title?: string;
+  @ApiPropertyOptional({ example: 'Generate Token' }) @IsOptional() @IsString() @MaxLength(MAX.short) title?: string;
   // http
-  @ApiPropertyOptional({ example: 'POST JSON' }) @IsOptional() @IsString() method?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() url?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() headers?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() request?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() response?: string;
+  @ApiPropertyOptional({ example: 'POST JSON' }) @IsOptional() @IsString() @MaxLength(MAX.short) method?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.url) url?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.long) headers?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.long) request?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.long) response?: string;
   // code | text
-  @ApiPropertyOptional() @IsOptional() @IsString() content?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.long) content?: string;
   // rule_ref (το όνομα το συμπληρώνει ο server)
   @ApiPropertyOptional() @IsOptional() @IsInt() targetRuleId?: number;
-  @ApiPropertyOptional() @IsOptional() @IsString() targetRuleName?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.short) targetRuleName?: string;
   // status
-  @ApiPropertyOptional({ example: 'Deeplink Completed' }) @IsOptional() @IsString() statusName?: string;
-  @ApiPropertyOptional({ example: 'Αν vehicle_selected = YES' }) @IsOptional() @IsString() conditionNote?: string;
+  @ApiPropertyOptional({ example: 'Deeplink Completed' }) @IsOptional() @IsString() @MaxLength(MAX.short) statusName?: string;
+  @ApiPropertyOptional({ example: 'Αν vehicle_selected = YES' }) @IsOptional() @IsString() @MaxLength(MAX.text) conditionNote?: string;
 }
 
 /** Κοινά πεδία περιεχομένου μιας έκδοσης: κώδικας και/ή δομημένες ενέργειες. */
 class VersionContent {
   @ApiPropertyOptional({ description: 'Ελεύθερος κώδικας (προαιρετικός όταν υπάρχουν actions)' })
-  @IsOptional() @IsString() code?: string;
-  @ApiPropertyOptional({ example: 'Status = Deeplink Completed' }) @IsOptional() @IsString() triggerCondition?: string;
+  @IsOptional() @IsString() @MaxLength(MAX.long) code?: string;
+  @ApiPropertyOptional({ example: 'Status = Deeplink Completed' }) @IsOptional() @IsString() @MaxLength(MAX.text) triggerCondition?: string;
   @ApiPropertyOptional({ type: [RuleActionDto], description: 'Ενέργειες με σειρά εκτέλεσης' })
   @IsOptional() @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => RuleActionDto)
   actions?: RuleActionDto[];
 }
 
 export class CreateRuleDto extends VersionContent {
-  @ApiProperty() @IsString() @IsNotEmpty() name: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() description?: string;
+  @ApiProperty() @IsString() @MaxLength(MAX.short) @IsNotEmpty() name: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.text) description?: string;
   @ApiPropertyOptional({ description: 'ID του rule μέσα στο myClaim (για μελλοντικό sync)' })
-  @IsOptional() @IsString() myclaimId?: string;
-  @ApiPropertyOptional({ default: 'Αρχική καταχώρηση' }) @IsOptional() @IsString() reason?: string;
+  @IsOptional() @IsString() @MaxLength(MAX.short) myclaimId?: string;
+  @ApiPropertyOptional({ default: 'Αρχική καταχώρηση' }) @IsOptional() @IsString() @MaxLength(MAX.text) reason?: string;
   @ApiPropertyOptional({ type: [Number] }) @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) customerIds?: number[];
   @ApiPropertyOptional({ type: [Number] }) @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) environmentIds?: number[];
   @ApiPropertyOptional() @IsOptional() @IsObject() extra?: Record<string, unknown>;
@@ -51,15 +52,15 @@ export class CreateRuleDto extends VersionContent {
 
 /** Αλλαγή μεταδεδομένων (όχι κώδικα). Ο κώδικας αλλάζει μόνο με νέα έκδοση. */
 export class UpdateRuleDto {
-  @ApiPropertyOptional() @IsOptional() @IsString() @IsNotEmpty() name?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() description?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() myclaimId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.short) @IsNotEmpty() name?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.text) description?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.short) myclaimId?: string;
   @ApiPropertyOptional({ type: [Number] }) @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) customerIds?: number[];
   @ApiPropertyOptional({ type: [Number] }) @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) environmentIds?: number[];
   @ApiPropertyOptional() @IsOptional() @IsObject() extra?: Record<string, unknown>;
-  @ApiProperty({ description: 'Γιατί έγινε η αλλαγή' }) @IsString() @IsNotEmpty() reason: string;
+  @ApiProperty({ description: 'Γιατί έγινε η αλλαγή' }) @IsString() @MaxLength(MAX.text) @IsNotEmpty() reason: string;
 }
 
 export class CreateVersionDto extends VersionContent {
-  @ApiProperty({ example: 'Διόρθωση ελέγχου VIN για παλιά οχήματα' }) @IsString() @IsNotEmpty() reason: string;
+  @ApiProperty({ example: 'Διόρθωση ελέγχου VIN για παλιά οχήματα' }) @IsString() @MaxLength(MAX.text) @IsNotEmpty() reason: string;
 }

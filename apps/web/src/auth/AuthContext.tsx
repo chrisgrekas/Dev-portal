@@ -1,7 +1,7 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { api, setUnauthorizedHandler, tokenStore } from '../api/client';
+import { api, setUnauthorizedHandler } from '../api/client';
 import type { Principal, Role } from '../api/types';
 
 interface SessionUser {
@@ -25,26 +25,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [ready, setReady] = useState(false);
 
-  const logout = useCallback(() => {
-    tokenStore.clear();
+  /** Καθαρίζει τη συνεδρία μόνο τοπικά (π.χ. όταν ο server απάντησε 401). */
+  const clearSession = useCallback(() => {
     setUser(null);
     qc.clear();
   }, [qc]);
 
-  useEffect(() => {
-    setUnauthorizedHandler(logout);
-  }, [logout]);
+  /** Αποσύνδεση: ο server σβήνει το HttpOnly cookie (το JavaScript δεν μπορεί). */
+  const logout = useCallback(() => {
+    void api('/auth/logout', { method: 'POST' }).catch(() => undefined);
+    clearSession();
+  }, [clearSession]);
 
-  // Επαναφορά συνεδρίας από αποθηκευμένο token.
   useEffect(() => {
-    if (!tokenStore.get()) {
-      setReady(true);
-      return;
-    }
+    setUnauthorizedHandler(clearSession);
+  }, [clearSession]);
+
+  // Επαναφορά συνεδρίας: αν υπάρχει έγκυρο cookie, το /auth/me επιστρέφει τον χρήστη.
+  useEffect(() => {
     let alive = true;
     api<Principal>('/auth/me')
       .then((p) => alive && setUser({ email: p.name, role: p.role }))
-      .catch(() => tokenStore.clear())
+      .catch(() => undefined) // 401 = δεν υπάρχει συνεδρία
       .finally(() => alive && setReady(true));
     return () => {
       alive = false;
@@ -52,11 +54,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {
-    const r = await api<{ accessToken: string; user: { email: string; role: Role } }>('/auth/login', {
+    const r = await api<{ user: { email: string; role: Role } }>('/auth/login', {
       method: 'POST',
       body: { email, password },
     });
-    tokenStore.set(r.accessToken);
     setUser({ email: r.user.email, role: r.user.role });
   }, []);
 

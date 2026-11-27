@@ -1,6 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
+import { IsBoolean, IsInt, IsOptional, IsString, Max, Min, MaxLength } from 'class-validator';
+import { MAX } from './limits';
 
 // Κοινά query params για όλες τις λίστες: σελίδα, μέγεθος, αναζήτηση, φίλτρα
 export class ListQuery {
@@ -10,7 +11,7 @@ export class ListQuery {
   @ApiPropertyOptional({ default: 20 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100)
   pageSize: number = 20;
 
-  @ApiPropertyOptional({ description: 'Αναζήτηση σε όνομα/περιγραφή' }) @IsOptional() @IsString()
+  @ApiPropertyOptional({ description: 'Αναζήτηση σε όνομα/περιγραφή' }) @IsOptional() @IsString() @MaxLength(MAX.short)
   search?: string;
 
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt()
