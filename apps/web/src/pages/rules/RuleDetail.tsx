@@ -14,6 +14,7 @@ import { formatDateTime, timeAgo } from '../../lib/format';
 import { useIdParam, useTitle } from '../../lib/hooks';
 import NotFound from '../NotFound';
 import { EditRuleSheet, NewVersionSheet } from './RuleSheets';
+import { CopySheet } from '../../components/CopySheet';
 import { VersionHistory } from './VersionHistory';
 
 type Tab = 'code' | 'history';
@@ -29,7 +30,7 @@ function RuleDetailPage({ id }: { id: number }) {
   const ctx = useCustomerContext();
   const [params, setParams] = useSearchParams();
   const tab: Tab = params.get('tab') === 'history' ? 'history' : 'code';
-  const [sheet, setSheet] = useState<null | 'version' | 'edit'>(null);
+  const [sheet, setSheet] = useState<null | 'version' | 'edit' | 'copy'>(null);
 
   const query = useQuery({ queryKey: ['rule', id], queryFn: () => api<Rule>(`/rules/${id}`) });
   useTitle(query.data?.name);
@@ -55,6 +56,9 @@ function RuleDetailPage({ id }: { id: number }) {
         actions={
           canEdit && (
             <>
+              <Button variant="secondary" onClick={() => setSheet('copy')}>
+                Αντιγραφή
+              </Button>
               <Button variant="secondary" onClick={() => setSheet('edit')}>
                 Επεξεργασία
               </Button>
@@ -142,6 +146,7 @@ function RuleDetailPage({ id }: { id: number }) {
 
       {sheet === 'version' && <NewVersionSheet rule={rule} onClose={() => setSheet(null)} />}
       {sheet === 'edit' && <EditRuleSheet rule={rule} onClose={() => setSheet(null)} />}
+      {sheet === 'copy' && <CopySheet kind="rule" source={rule} onClose={() => setSheet(null)} />}
     </>
   );
 }

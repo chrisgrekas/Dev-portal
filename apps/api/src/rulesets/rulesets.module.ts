@@ -12,6 +12,7 @@ import { ListQuery, offset } from '../common/pagination';
 import { setLinks } from '../common/links';
 import { authorOf, CurrentUser, Principal, Roles } from '../auth/auth.decorators';
 import { MAX } from '../common/limits';
+import { CopyDto } from '../rules/rules.dto';
 
 /** Κενό ή μόνο κενά → null. */
 // π.χ. '   ' γινεται null, 'abc' μενει 'abc', και αν δεν σταλθηκε καθολου μενει undefined (δεν το αγγιζουμε)
@@ -113,6 +114,23 @@ export class RulesetsService {
     return this.get(id);
   }
 
+  /**
+   * Αντιγραφή: νέο ruleset με νέο όνομα, ίδια περιγραφή, trigger, πελάτες και rules (με την ίδια σειρά).
+   * Τα βήματα workflow ΔΕΝ αντιγράφονται, για να μην τρέχουν κατά λάθος δύο rulesets στο ίδιο βήμα.
+   */
+  async copy(id: number, name: string, author: string) {
+    const src = await this.get(id);
+    const reason = `Αντιγραφή από «${src.name}» (#${src.id})`;
+    const newId = await this.db.transaction(async (tx) => {
+      const [rs] = await tx.insert(rulesets).values({ name: name.trim(), description: src.description, trigger: src.trigger }).returning();
+      await setLinks(tx, rulesetCustomers, rulesetCustomers.rulesetId, rs.id, 'customerId', 'rulesetId', src.customers.map((c) => c.id));
+      await this.setRules(tx, rs.id, src.rules.map((r) => r.id));
+      await this.changes.log({ entityType: 'Ruleset', entityId: rs.id, action: 'create', reason, author }, tx);
+      return rs.id;
+    });
+    return this.get(newId);
+  }
+
   async update(id: number, dto: UpdateRulesetDto, author: string) {
     await this.db.transaction(async (tx) => {
       const { reason, stepIds, ruleIds, customerIds, trigger, ...fields } = dto;
@@ -142,6 +160,11 @@ export class RulesetsController {
   @Roles('admin', 'editor') @Patch(':id')
   update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateRulesetDto, @CurrentUser() p: Principal) {
     return this.svc.update(id, dto, authorOf(p));
+  }
+  // POST /rulesets/5/copy - αντιγραφο με νεο ονομα (χωρις τα βηματα workflow)
+  @Roles('admin', 'editor') @Post(':id/copy')
+  copy(@Param('id', ParseIntPipe) id: number, @Body() dto: CopyDto, @CurrentUser() p: Principal) {
+    return this.svc.copy(id, dto.name, authorOf(p));
   }
 }
 

@@ -10,6 +10,7 @@ import { formatDateTime } from '../../lib/format';
 import { useIdParam, useTitle } from '../../lib/hooks';
 import NotFound from '../NotFound';
 import { RulesetSheet } from './RulesetSheet';
+import { CopySheet } from '../../components/CopySheet';
 
 export default function RulesetDetail() {
   const id = useIdParam();
@@ -21,6 +22,7 @@ function RulesetPage({ id }: { id: number }) {
   const { canEdit } = useAuth();
   const ctx = useCustomerContext();
   const [editing, setEditing] = useState(false);
+  const [copying, setCopying] = useState(false);
   const query = useQuery({ queryKey: ['ruleset', id], queryFn: () => api<RulesetDetailT>(`/rulesets/${id}`) });
   useTitle(query.data?.name);
 
@@ -50,9 +52,14 @@ function RulesetPage({ id }: { id: number }) {
         subtitle={rs.description}
         actions={
           canEdit && (
-            <Button variant="secondary" onClick={() => setEditing(true)}>
-              Επεξεργασία
-            </Button>
+            <>
+              <Button variant="secondary" onClick={() => setCopying(true)}>
+                Αντιγραφή
+              </Button>
+              <Button variant="secondary" onClick={() => setEditing(true)}>
+                Επεξεργασία
+              </Button>
+            </>
           )
         }
       />
@@ -128,6 +135,7 @@ function RulesetPage({ id }: { id: number }) {
       <p className="footnote">Τελευταία αλλαγή {formatDateTime(rs.updatedAt)}</p>
 
       {editing && <RulesetSheet ruleset={rs} onClose={() => setEditing(false)} />}
+      {copying && <CopySheet kind="ruleset" source={rs} onClose={() => setCopying(false)} />}
     </>
   );
 }

@@ -67,6 +67,11 @@ export class UpdateRuleDto {
   @ApiProperty({ description: 'Γιατί έγινε η αλλαγή' }) @IsString() @MaxLength(MAX.text) @IsNotEmpty() reason: string;
 }
 
+/** Αντιγραφή rule ή ruleset με νέο όνομα. */
+export class CopyDto {
+  @ApiProperty({ example: 'Deeplink Atlantiki (αντίγραφο)' }) @IsString() @MaxLength(MAX.short) @IsNotEmpty() name: string;
+}
+
 // για καινουργια εκδοση το reason ειναι παλι υποχρεωτικο
 export class CreateVersionDto extends VersionContent {
   @ApiProperty({ example: 'Διόρθωση ελέγχου VIN για παλιά οχήματα' }) @IsString() @MaxLength(MAX.text) @IsNotEmpty() reason: string;

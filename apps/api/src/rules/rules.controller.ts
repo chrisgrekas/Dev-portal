@@ -2,7 +2,7 @@ import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Query } from '
 import { ApiCookieAuth, ApiOperation, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { authorOf, CurrentUser, Principal, Roles } from '../auth/auth.decorators';
 import { ListQuery } from '../common/pagination';
-import { CreateRuleDto, CreateVersionDto, UpdateRuleDto } from './rules.dto';
+import { CopyDto, CreateRuleDto, CreateVersionDto, UpdateRuleDto } from './rules.dto';
 import { RulesService } from './rules.service';
 
 @ApiTags('rules') @ApiCookieAuth() @ApiSecurity('api-key')
@@ -20,6 +20,12 @@ export class RulesController {
   // POST /rules - καινουργιο rule (φτιαχνει και την εκδοση 1 αυτοματα)
   @Roles('admin', 'editor') @Post()
   create(@Body() dto: CreateRuleDto, @CurrentUser() p: Principal) { return this.svc.create(dto, authorOf(p)); }
+
+  // POST /rules/5/copy - αντιγραφο με νεο ονομα (εκδοση 1 = η τρεχουσα εκδοση του αρχικου)
+  @Roles('admin', 'editor') @Post(':id/copy') @ApiOperation({ summary: 'Αντιγραφή rule με νέο όνομα' })
+  copy(@Param('id', ParseIntPipe) id: number, @Body() dto: CopyDto, @CurrentUser() p: Principal) {
+    return this.svc.copy(id, dto.name, authorOf(p));
+  }
 
   // ΠΡΟΣΟΧΗ: με το PATCH δεν αλαζεις τον κωδικα! για κωδικα κανεις POST /rules/:id/versions
   @Roles('admin', 'editor') @Patch(':id') @ApiOperation({ summary: 'Αλλαγή μεταδεδομένων (όχι κώδικα)' })

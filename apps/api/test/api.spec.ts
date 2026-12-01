@@ -100,6 +100,56 @@ describe('Dev Portal API', () => {
     });
   });
 
+  describe('copy rule / ruleset', () => {
+    const server = () => app.getHttpServer();
+
+    it('copies a rule: current version becomes v1 of the copy, with customers and environments; myclaimId not copied', async () => {
+      const cust = await request(server()).post('/api/v1/customers').set(auth()).send({ customerNumber: '8300001', name: 'Copy cust 1', type: 'fleet' }).expect(201);
+      const envs = await request(server()).get('/api/v1/environments').set(auth()).expect(200);
+      const actions = [{ id: 'a1', typeName: 'Send Email', layout: 'text', title: 'Ειδοποίηση', content: 'Γεια' }];
+      const src = await request(server()).post('/api/v1/rules').set(auth()).send({
+        name: 'Copy Src', description: 'περιγραφή', myclaimId: 'MC-COPY-1', code: 'x = 1', triggerCondition: 'Status = A', actions,
+        customerIds: [cust.body.id], environmentIds: [envs.body[0].id],
+      }).expect(201);
+      await request(server()).post(`/api/v1/rules/${src.body.id}/versions`).set(auth())
+        .send({ code: 'x = 2', triggerCondition: 'Status = B', actions, reason: 'v2' }).expect(201);
+
+      await request(server()).post(`/api/v1/rules/${src.body.id}/copy`).set(auth()).send({}).expect(400);
+      await request(server()).post('/api/v1/rules/999999/copy').set(auth()).send({ name: 'x' }).expect(404);
+
+      const copy = await request(server()).post(`/api/v1/rules/${src.body.id}/copy`).set(auth()).send({ name: 'Copy Dst' }).expect(201);
+      expect(copy.body.id).not.toBe(src.body.id);
+      expect(copy.body).toMatchObject({ name: 'Copy Dst', description: 'περιγραφή', myclaimId: null });
+      expect(copy.body.currentVersion).toMatchObject({ version: 1, code: 'x = 2', triggerCondition: 'Status = B', actions });
+      expect(copy.body.currentVersion.reason).toContain('Copy Src');
+      expect(copy.body.customers.map((c: any) => c.id)).toEqual([cust.body.id]);
+      expect(copy.body.environments.map((e: any) => e.id)).toEqual([envs.body[0].id]);
+
+      // το αρχικο μενει ιδιο
+      const again = await request(server()).get(`/api/v1/rules/${src.body.id}`).set(auth()).expect(200);
+      expect(again.body).toMatchObject({ name: 'Copy Src', myclaimId: 'MC-COPY-1' });
+      expect(again.body.currentVersion.version).toBe(2);
+    });
+
+    it('copies a ruleset: same rules in the same order and customers, but no workflow steps', async () => {
+      const cust = await request(server()).post('/api/v1/customers').set(auth()).send({ customerNumber: '8300002', name: 'Copy cust 2', type: 'fleet' }).expect(201);
+      const r1 = await request(server()).post('/api/v1/rules').set(auth()).send({ name: 'RS copy r1', code: '1' }).expect(201);
+      const r2 = await request(server()).post('/api/v1/rules').set(auth()).send({ name: 'RS copy r2', code: '2' }).expect(201);
+      const wf = await request(server()).post('/api/v1/workflows').set(auth()).send({ name: 'RS copy wf', trigger: 'πάντα' }).expect(201);
+      const step = await request(server()).post(`/api/v1/workflows/${wf.body.id}/steps`).set(auth()).send({ name: 'S', order: 1 }).expect(201);
+      const src = await request(server()).post('/api/v1/rulesets').set(auth()).send({
+        name: 'RS Src', description: 'd', trigger: 'Εκχώρηση', ruleIds: [r2.body.id, r1.body.id], customerIds: [cust.body.id], stepIds: [step.body.id],
+      }).expect(201);
+
+      const copy = await request(server()).post(`/api/v1/rulesets/${src.body.id}/copy`).set(auth()).send({ name: 'RS Dst' }).expect(201);
+      expect(copy.body).toMatchObject({ name: 'RS Dst', description: 'd', trigger: 'Εκχώρηση' });
+      expect(copy.body.rules.map((r: any) => r.id)).toEqual([r2.body.id, r1.body.id]);
+      expect(copy.body.customers.map((c: any) => c.id)).toEqual([cust.body.id]);
+      expect(copy.body.steps).toEqual([]);
+      await request(server()).post('/api/v1/rulesets/999999/copy').set(auth()).send({ name: 'x' }).expect(404);
+    });
+  });
+
   describe('changelog', () => {
     it('writes an entry with author and reason for every new version', async () => {
       const res = await request(app.getHttpServer()).get('/api/v1/changelog?entityType=Rule&entityId=1').set(auth()).expect(200);
@@ -781,6 +831,7 @@ describe('Dev Portal API', () => {
       const writes: [string, string][] = [
         ['post', '/api/v1/rules'], ['patch', '/api/v1/rules/1'], ['post', '/api/v1/rules/1/versions'],
         ['post', '/api/v1/rulesets'], ['patch', '/api/v1/rulesets/1'],
+        ['post', '/api/v1/rules/1/copy'], ['post', '/api/v1/rulesets/1/copy'],
         ['post', '/api/v1/workflows'], ['patch', '/api/v1/workflows/1'], ['post', '/api/v1/workflows/1/steps'],
         ['patch', '/api/v1/workflows/1/steps/1'], ['post', '/api/v1/workflows/1/transitions'],
         ['put', '/api/v1/workflows/1/layout'], ['delete', '/api/v1/workflows/1/layout'],

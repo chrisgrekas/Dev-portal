@@ -183,6 +183,29 @@ export class RulesService {
     return this.get(id);
   }
 
+  /**
+   * Αντιγραφή: νέο rule με νέο όνομα, ίδια περιγραφή, πελάτες, περιβάλλοντα και ως έκδοση 1 το περιεχόμενο
+   * της τρέχουσας έκδοσης (κώδικας, trigger, actions). Το myclaimId ΔΕΝ αντιγράφεται (είναι μοναδικό).
+   */
+  async copy(id: number, name: string, author: string) {
+    const src = await this.get(id);
+    const v = src.currentVersion;
+    const reason = `Αντιγραφή από «${src.name}» (#${src.id}${v ? `, v${v.version}` : ''})`;
+    const newId = await this.db.transaction(async (tx) => {
+      const [rule] = await tx.insert(rules)
+        .values({ name: name.trim(), description: src.description, extra: src.extra ?? undefined })
+        .returning();
+      await setLinks(tx, ruleCustomers, ruleCustomers.ruleId, rule.id, 'customerId', 'ruleId', src.customers.map((c) => c.id));
+      await setLinks(tx, ruleEnvironments, ruleEnvironments.ruleId, rule.id, 'environmentId', 'ruleId', src.environments.map((e) => e.id));
+      await tx.insert(ruleVersions).values({
+        ruleId: rule.id, version: 1, code: v?.code ?? '', triggerCondition: v?.triggerCondition ?? null, actions: v?.actions ?? null, reason, author,
+      });
+      await this.changes.log({ entityType: 'Rule', entityId: rule.id, action: 'create', reason, author }, tx);
+      return rule.id;
+    });
+    return this.get(newId);
+  }
+
   async update(id: number, dto: UpdateRuleDto, author: string) {
     await this.db.transaction(async (tx) => {
       // βγαζουμε εξω οτι δεν ειναι στηλη του πινακα rules, τα υπολοιπα (name, description...) πανε στο set
