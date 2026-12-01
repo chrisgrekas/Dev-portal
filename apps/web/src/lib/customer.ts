@@ -51,5 +51,13 @@ export function pushRecent(r: RecentCustomer) {
   }
 }
 
+export function removeRecent(customerNumber: string) {
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(readRecent().filter((x) => x.customerNumber !== customerNumber)));
+  } catch {
+    /* storage μπλοκαρισμένο */
+  }
+}
+
 /** ⌘ σε Mac, Ctrl αλλού — για τις ετικέτες συντομεύσεων. */
 export const MOD_KEY = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';

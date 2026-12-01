@@ -1,6 +1,6 @@
 import { createParamDecorator, ExecutionContext, SetMetadata } from '@nestjs/common';
 
-export type Role = 'admin' | 'editor' | 'viewer';
+export type Role = 'admin' | 'editor' | 'viewer' | 'sales';
 // αυτος ειναι ο τρεχων χρηστης (η το api key) που κανει το request
 // τον βαζει το AuthGuard στο req.principal
 export interface Principal {

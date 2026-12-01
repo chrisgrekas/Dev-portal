@@ -13,6 +13,8 @@ interface AuthState {
   user: SessionUser | null;
   ready: boolean;
   canEdit: boolean;
+  /** Μπορεί να καταχωρεί νέα αιτήματα πελατών (admin, editor, sales). */
+  canRequest: boolean;
   isAdmin: boolean;
   login(email: string, password: string): Promise<void>;
   logout(): void;
@@ -66,6 +68,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       ready,
       canEdit: user?.role === 'admin' || user?.role === 'editor',
+      canRequest: user?.role === 'admin' || user?.role === 'editor' || user?.role === 'sales',
       isAdmin: user?.role === 'admin',
       login,
       logout,

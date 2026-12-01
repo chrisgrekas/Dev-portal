@@ -1,7 +1,7 @@
 // Αιτήματα πελάτη: ελεύθερο κείμενο ανά πελάτη, με αυτόματο author (από τη συνεδρία).
 // Από ένα αίτημα μπορεί να φτιαχτεί workflow, που ζει ΜΟΝΟ μέσα στο αίτημα (όχι στα Workflows του πελάτη).
 import {
-  BadRequestException, Body, ConflictException, Controller, Delete, Get, Injectable, Module, NotFoundException, Param,
+  BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, Injectable, Module, NotFoundException, Param,
   ParseIntPipe, Patch, Post,
 } from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
@@ -173,8 +173,12 @@ export class CustomerRequestsController {
   @Get() @ApiOperation({ summary: 'Τα αιτήματα του πελάτη (νεότερα πρώτα)' })
   list(@Param('customerNumber') customerNumber: string) { return this.svc.list(customerNumber); }
 
-  @Roles('admin', 'editor') @Post() @ApiOperation({ summary: 'Νέο αίτημα — ο author μπαίνει αυτόματα· προαιρετικά και workflow' })
+  @Roles('admin', 'editor', 'sales') @Post() @ApiOperation({ summary: 'Νέο αίτημα — ο author μπαίνει αυτόματα· προαιρετικά και workflow' })
   create(@Param('customerNumber') customerNumber: string, @Body() dto: CreateRequestDto, @CurrentUser() p: Principal) {
+    // ο sales καταχωρει μονο το αιτημα: παντα σε To-do και χωρις workflow (αυτα τα αποφασιζει ο editor)
+    if (p.role === 'sales' && ((dto.status && dto.status !== 'todo') || dto.workflowName?.trim())) {
+      throw new ForbiddenException('Sales can only create to-do requests without a workflow');
+    }
     return this.svc.create(customerNumber, dto, authorOf(p));
   }
 }
@@ -187,8 +191,14 @@ export class RequestsController {
 
   @Get(':id') get(@Param('id', ParseIntPipe) id: number) { return this.svc.get(id); }
 
-  @Roles('admin', 'editor') @Patch(':id')
-  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateRequestDto, @CurrentUser() p: Principal) {
+  @Roles('admin', 'editor', 'sales') @Patch(':id')
+  async update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateRequestDto, @CurrentUser() p: Principal) {
+    // ο sales αλλαζει μονο τα δικα του αιτηματα, και μονο τιτλο/κειμενο (οχι status)
+    if (p.role === 'sales') {
+      const current = await this.svc.get(id);
+      if (current.author !== authorOf(p)) throw new ForbiddenException('Sales can only edit their own requests');
+      if (dto.status !== undefined && dto.status !== current.status) throw new ForbiddenException('Sales cannot change the request status');
+    }
     return this.svc.update(id, dto, authorOf(p));
   }
 

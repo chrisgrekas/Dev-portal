@@ -15,8 +15,9 @@ import { hashKey } from './auth.guard';
 import { MAX } from '../common/limits';
 import { loginThrottleLimit, SESSION_COOKIE, SESSION_TTL_MS, sessionCookieOptions } from '../common/security';
 
-// οι ρολοι που υπαρχουν. admin = τα παντα, editor = γραφει, viewer = μονο βλεπει
-const ROLE_LIST: Role[] = ['admin', 'editor', 'viewer'];
+// οι ρολοι που υπαρχουν. admin = τα παντα, editor = γραφει, viewer = μονο βλεπει,
+// sales = βλεπει + καταχωρει νεα αιτηματα πελατων
+const ROLE_LIST: Role[] = ['admin', 'editor', 'viewer', 'sales'];
 // bcrypt hash τυχαίου κωδικού: για σύγκριση όταν το email δεν υπάρχει (ίδιος χρόνος απάντησης).
 // το hashSync τρεχει μια φορα μονο οταν ξεκιναει ο server, δεν πειραζει που ειναι sync
 const DUMMY_HASH = bcrypt.hashSync(randomBytes(16).toString('hex'), 10);

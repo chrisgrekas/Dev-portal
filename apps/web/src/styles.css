@@ -2590,6 +2590,56 @@ a.list-row > .icon:last-child {
   gap: 8px;
   margin-top: 12px;
 }
+/* Associated Customer Numbers */
+.assoc {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.assoc-label {
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 500;
+}
+.assoc-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.assoc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 7px;
+  background: var(--fill);
+  color: var(--text);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  transition: background 0.15s var(--ease);
+}
+.assoc-chip:hover {
+  background: var(--fill-strong);
+  text-decoration: none;
+}
+.assoc-chip .assoc-name {
+  color: var(--accent-text);
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.assoc-chip.unknown .assoc-name {
+  color: var(--text-3);
+  font-style: italic;
+}
+
 .number-badge {
   display: inline-flex;
   align-items: center;

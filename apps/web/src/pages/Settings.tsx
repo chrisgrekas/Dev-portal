@@ -6,7 +6,7 @@ import { useAuth } from '../auth/AuthContext';
 import { CopyButton } from '../components/Code';
 import { Sheet } from '../components/Sheet';
 import { Badge, Button, Empty, Field, Icon, IconButton, PageHeader, Pagination, Resource, SearchField, Section, Segmented, Toolbar } from '../components/ui';
-import { formatDateTime, ROLE_LABEL, ROLES, timeAgo } from '../lib/format';
+import { CUSTOMER_TYPE_LABEL, formatDateTime, ROLE_LABEL, ROLES, timeAgo } from '../lib/format';
 import { useEnvironments, useListParams, useTitle } from '../lib/hooks';
 import { CustomerSheet } from '../components/CustomerSheet';
 import { Link } from 'react-router-dom';
@@ -86,6 +86,7 @@ function Customers() {
                       <div className="list-main">
                         <div className="list-title">{c.name}</div>
                       </div>
+                      {c.type && <Badge>{CUSTOMER_TYPE_LABEL[c.type]}</Badge>}
                       <Icon name="chevron" />
                     </Link>
                   </li>

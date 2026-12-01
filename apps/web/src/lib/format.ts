@@ -1,4 +1,15 @@
-import type { Role } from '../api/types';
+import type { CustomerType, Role } from '../api/types';
+
+/** Ρόλος πελάτη — με τη σειρά που εμφανίζεται στο UI. */
+export const CUSTOMER_TYPES: CustomerType[] = ['fleet', 'manufacturer', 'expert', 'insurance', 'bodyshop', 'other_partner'];
+export const CUSTOMER_TYPE_LABEL: Record<CustomerType, string> = {
+  fleet: 'Fleet',
+  manufacturer: 'Manufacturer',
+  expert: 'Expert',
+  insurance: 'Insurance',
+  bodyshop: 'Bodyshop',
+  other_partner: 'Other Partner',
+};
 
 // Πάντα 24ωρη ώρα (π.χ. 21:46), χωρίς π.μ./μ.μ.
 const dateTime = new Intl.DateTimeFormat('el-GR', {
@@ -40,9 +51,10 @@ export const ROLE_LABEL: Record<Role, string> = {
   admin: 'Διαχειριστής',
   editor: 'Συντάκτης',
   viewer: 'Αναγνώστης',
+  sales: 'Sales',
 };
 
-export const ROLES: Role[] = ['viewer', 'editor', 'admin'];
+export const ROLES: Role[] = ['viewer', 'sales', 'editor', 'admin'];
 
 /** «1 rule» / «12 rules» */
 export const count = (n: number, one: string, many: string) => `${n.toLocaleString('el-GR')} ${n === 1 ? one : many}`;

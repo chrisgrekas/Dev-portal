@@ -3,12 +3,12 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { requestStatusMeta } from '../../api/types';
-import type { CustomerHistoryEntry, CustomerOverview, CustomerRef, CustomerRequest, Page } from '../../api/types';
+import type { AssociatedCustomer, CustomerHistoryEntry, CustomerOverview, CustomerRef, CustomerRequest, Page } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { CopyIcon, useCopy } from '../../components/Code';
-import { CustomerSheet } from '../../components/CustomerSheet';
+import { CustomerSheet, DeleteCustomerSheet } from '../../components/CustomerSheet';
 import { Badge, Button, Empty, ErrorState, Icon, Loading, Pagination, Resource, SearchField, Segmented } from '../../components/ui';
-import { count, dayKey, formatDateTime, formatDay, formatTime, timeAgo } from '../../lib/format';
+import { count, CUSTOMER_TYPE_LABEL, dayKey, formatDateTime, formatDay, formatTime, timeAgo } from '../../lib/format';
 import { describeAction, ENTITY_LABEL, ENTITY_ROUTE, parseStatusAction } from '../../lib/history';
 import { CUSTOMER_NUMBER_RE, pushRecent } from '../../lib/customer';
 import { useEnvironments, useTitle } from '../../lib/hooks';
@@ -57,6 +57,29 @@ function NumberBadge({ value }: { value: string }) {
   );
 }
 
+/** Συνεργαζόμενοι αριθμοί: κάθε ένας ανοίγει την καρτέλα του πελάτη (ή τη σελίδα «δεν βρέθηκε → δημιουργία»). */
+function AssociatedList({ items }: { items: AssociatedCustomer[] }) {
+  return (
+    <div className="assoc">
+      <span className="assoc-label">Associated Customer Numbers</span>
+      <ul className="assoc-list">
+        {items.map((a) => (
+          <li key={a.customerNumber}>
+            <Link
+              to={`/customers/${a.customerNumber}`}
+              className={`assoc-chip${a.name ? '' : ' unknown'}`}
+              title={a.name ? `${a.name}${a.type ? ` · ${CUSTOMER_TYPE_LABEL[a.type]}` : ''}` : 'Δεν υπάρχει ακόμα στο portal'}
+            >
+              <span className="mono">{a.customerNumber}</span>
+              {a.name ? <span className="assoc-name">{a.name}</span> : <span className="assoc-name">δεν υπάρχει στο portal</span>}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function GitPill({ url }: { url: string }) {
   const display = url.replace(/^https?:\/\//, '').replace(/\.git$/, '').replace(/\/$/, '');
   // Μόνο http(s) γίνεται link (το API ήδη το ελέγχει· εδώ δεύτερη γραμμή άμυνας για παλιά δεδομένα).
@@ -83,7 +106,7 @@ function GitPill({ url }: { url: string }) {
 }
 
 function Hub({ number }: { number: string }) {
-  const { canEdit } = useAuth();
+  const { canEdit, canRequest, isAdmin, user } = useAuth();
   const envs = useEnvironments();
   const [params, setParams] = useSearchParams();
   const tab = (TABS.includes(params.get('tab') as Tab) ? params.get('tab') : 'workflows') as Tab;
@@ -91,7 +114,7 @@ function Hub({ number }: { number: string }) {
   const env = Number.isInteger(envParam) && envParam > 0 ? envParam : null;
   const [filter, setFilter] = useState('');
   const [historyPage, setHistoryPage] = useState(1);
-  const [sheet, setSheet] = useState<null | 'create' | 'edit' | 'git'>(null);
+  const [sheet, setSheet] = useState<null | 'create' | 'edit' | 'git' | 'delete'>(null);
   // Αίτημα που επεξεργάζεται / στο οποίο προστίθεται workflow
   const [requestSheet, setRequestSheet] = useState<null | { kind: 'edit' | 'workflow'; request: CustomerRequest }>(null);
 
@@ -288,7 +311,8 @@ function Hub({ number }: { number: string }) {
                     <h3 className="request-title">{r.title}</h3>
                     <div className="request-actions">
                       <RequestStatusControl customerNumber={c.customerNumber} request={r} canEdit={canEdit} />
-                      {canEdit && (
+                      {/* ο sales επεξεργαζεται μονο τα δικα του (το ελεγχει και ο server) */}
+                      {(canEdit || (canRequest && r.author === user?.email)) && (
                         <Button variant="plain" size="sm" onClick={() => setRequestSheet({ kind: 'edit', request: r })}>
                           <Icon name="edit" size={14} />
                           Επεξεργασία
@@ -343,6 +367,7 @@ function Hub({ number }: { number: string }) {
           <h1 className="hub-title">{c.name}</h1>
           <div className="hub-badges">
             <NumberBadge value={c.customerNumber} />
+            {c.type && <Badge tone="accent">{CUSTOMER_TYPE_LABEL[c.type]}</Badge>}
             {c.gitUrl ? (
               <GitPill url={c.gitUrl} />
             ) : (
@@ -354,6 +379,7 @@ function Hub({ number }: { number: string }) {
               )
             )}
           </div>
+          {c.associated.length > 0 && <AssociatedList items={c.associated} />}
         </div>
         <div className="hub-controls">
           {envs.data && envs.data.length > 0 && (
@@ -369,12 +395,26 @@ function Hub({ number }: { number: string }) {
               <Button variant="secondary" onClick={() => setSheet('edit')}>
                 Επεξεργασία
               </Button>
+              {isAdmin && (
+                <Button variant="danger" onClick={() => setSheet('delete')}>
+                  Διαγραφή
+                </Button>
+              )}
               {createFor[tab] && (
                 <Button onClick={() => setSheet('create')}>
                   <Icon name="plus" />
                   {createFor[tab]}
                 </Button>
               )}
+            </div>
+          )}
+          {/* ο sales δεν επεξεργαζεται τιποτα, μονο καταχωρει αιτηματα */}
+          {!canEdit && canRequest && tab === 'requests' && (
+            <div className="hub-actions">
+              <Button onClick={() => setSheet('create')}>
+                <Icon name="plus" />
+                {createFor.requests}
+              </Button>
             </div>
           )}
         </div>
@@ -403,6 +443,7 @@ function Hub({ number }: { number: string }) {
 
       {sheet === 'edit' && <CustomerSheet customer={c} onClose={() => setSheet(null)} />}
       {sheet === 'git' && <CustomerSheet customer={c} focusGit onClose={() => setSheet(null)} />}
+      {sheet === 'delete' && <DeleteCustomerSheet customer={c} requestCount={counts.requests} onClose={() => setSheet(null)} />}
       {sheet === 'create' && tab === 'rules' && (
         <NewRuleSheet initialCustomers={[ref]} customerContext={c.customerNumber} onClose={() => setSheet(null)} />
       )}

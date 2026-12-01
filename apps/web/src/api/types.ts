@@ -1,6 +1,6 @@
 // Τύποι όπως τους επιστρέφει το NestJS API (apps/api). Ημερομηνίες έρχονται ως ISO strings.
 
-export type Role = 'admin' | 'editor' | 'viewer';
+export type Role = 'admin' | 'editor' | 'viewer' | 'sales';
 export type Source = 'manual' | 'sync';
 
 export interface Page<T> {
@@ -17,10 +17,12 @@ export interface Principal {
   role: Role;
 }
 
+export type CustomerType = 'fleet' | 'manufacturer' | 'expert' | 'insurance' | 'bodyshop' | 'other_partner';
 export interface Customer {
   id: number;
   customerNumber: string;
   name: string;
+  type: CustomerType;
   gitUrl: string | null;
   createdAt: string;
 }
@@ -233,7 +235,14 @@ export interface ChangeLogEntry {
 }
 
 // ---------- Πελάτης (κεντρική σελίδα) ----------
+/** Συνεργαζόμενος αριθμός. name/type = null όταν δεν υπάρχει (ακόμα) πελάτης με αυτόν τον αριθμό. */
+export interface AssociatedCustomer {
+  customerNumber: string;
+  name: string | null;
+  type: CustomerType | null;
+}
 export interface CustomerOverview extends Customer {
+  associated: AssociatedCustomer[];
   workflows: Pick<Workflow, 'id' | 'name' | 'description' | 'trigger' | 'environmentId' | 'updatedAt'>[];
   rules: (RuleListItem & { environmentIds: number[] })[];
   rulesets: {

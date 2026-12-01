@@ -92,6 +92,27 @@
       "when": 1796048411368,
       "tag": "0012_workflow_step_look",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796126362657,
+      "tag": "0013_customer_type",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796128237821,
+      "tag": "0014_customer_associations",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1796129115574,
+      "tag": "0015_role_sales",
+      "breakpoints": true
     }
   ]
 }

@@ -17,8 +17,8 @@ async function main() {
 
   const [test, prod] = await db.insert(s.environments).values([{ name: 'test' }, { name: 'prod' }]).returning();
   const [custA, custB] = await db.insert(s.customers).values([
-    { customerNumber: '9000001', name: 'Demo Insurance A', gitUrl: 'https://git.example.com/demo/insurance-a' },
-    { customerNumber: '9000002', name: 'Demo Leasing B' },
+    { customerNumber: '9000001', name: 'Demo Insurance A', type: 'insurance', gitUrl: 'https://git.example.com/demo/insurance-a' },
+    { customerNumber: '9000002', name: 'Demo Leasing B', type: 'fleet' },
   ]).returning();
 
   const [wf] = await db.insert(s.workflows).values({

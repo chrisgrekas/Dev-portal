@@ -8,7 +8,8 @@ import {
 
 // τα enums γινονται κανονικοι τυποι μεσα στο postgres, δεν μπορεις να βαλεις αλλη τιμη
 export const sourceEnum = pgEnum('source', ['manual', 'sync']);
-export const roleEnum = pgEnum('role', ['admin', 'editor', 'viewer']);
+// sales = βλεπει τα παντα (οπως ο viewer) και μπορει να καταχωρει νεα αιτηματα πελατων
+export const roleEnum = pgEnum('role', ['admin', 'editor', 'viewer', 'sales']);
 
 // βοηθητικες συναρτησεις για να μην γραφουμε τα ιδια timestamps σε καθε πινακα
 // το $onUpdate βαζει αυτοματα την τωρινη ωρα σε καθε update (το κανει το drizzle, οχι η βαση)
@@ -19,15 +20,33 @@ const updatedAt = () =>
 // ---------- Βασικές οντότητες ----------
 // Ο αριθμός πελάτη είναι ακριβώς 7 ψηφία — το επιβάλλει και η βάση.
 export const CUSTOMER_NUMBER_RE = /^\d{7}$/;
+// Ο ρόλος (τύπος) του πελάτη. Ένας ανά πελάτη, υποχρεωτικός. Η σειρά εδώ είναι και η σειρά στο UI.
+export const CUSTOMER_TYPES = ['fleet', 'manufacturer', 'expert', 'insurance', 'bodyshop', 'other_partner'] as const;
+export type CustomerType = (typeof CUSTOMER_TYPES)[number];
+export const customerTypeEnum = pgEnum('customer_type', CUSTOMER_TYPES);
+
 // ο πινακας με τους πελατες. το id ειναι εσωτερικο, ο χρηστης βλεπει μονο το customerNumber
 export const customers = pgTable('customers', {
   id: serial('id').primaryKey(),
   customerNumber: text('customer_number').notNull().unique(),
   name: text('name').notNull(),
+  type: customerTypeEnum('type').notNull(),
   gitUrl: text('git_url'), // repository του πελάτη (προαιρετικό)
   createdAt: createdAt(),
 // αυτο το check ειναι μεσα στην βαση, οποτε ακομα και με SQL απο εξω δεν μπορεις να βαλεις λαθος νουμερο
 }, (t) => [check('customer_number_7_digits', sql`${t.customerNumber} ~ '^[0-9]{7}$'`)]);
+
+// Συνεργαζόμενοι αριθμοί πελάτη (Associated Customer Numbers). Ο αριθμός είναι ελεύθερος (7 ψηφία) —
+// μπορεί να μην υπάρχει ακόμα πελάτης με αυτόν στο portal. Η σχέση εμφανίζεται και από τις δύο μεριές:
+// αν ο A έχει τον B, ο B βλέπει τον A (βλ. CustomersController.associated).
+export const customerAssociations = pgTable('customer_associations', {
+  customerId: integer('customer_id').notNull().references(() => customers.id, { onDelete: 'cascade' }),
+  associatedNumber: text('associated_number').notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.customerId, t.associatedNumber] }),
+  index('customer_associations_number_idx').on(t.associatedNumber),
+  check('associated_number_7_digits', sql`${t.associatedNumber} ~ '^[0-9]{7}$'`),
+]);
 
 // π.χ. Production, Test, Dev
 export const environments = pgTable('environments', {

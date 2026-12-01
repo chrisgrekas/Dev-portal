@@ -18,7 +18,7 @@ function useInvalidateRequests(customerNumber: string) {
 
 /** Νέο αίτημα / επεξεργασία. Ο συντάκτης μπαίνει αυτόματα από τον server (ο συνδεδεμένος χρήστης). */
 export function RequestSheet({ customer, request, onClose }: { customer: CustomerRef; request?: CustomerRequest; onClose: () => void }) {
-  const { user } = useAuth();
+  const { user, canEdit } = useAuth();
   const navigate = useNavigate();
   const invalidate = useInvalidateRequests(customer.customerNumber);
   const isNew = !request;
@@ -45,7 +45,8 @@ export function RequestSheet({ customer, request, onClose }: { customer: Custome
           })
         : api<CustomerRequest>(`/customer-requests/${request.id}`, {
             method: 'PATCH',
-            body: { title: title.trim(), body, status, reason: reason.trim() },
+            // ο sales δεν αλλαζει status, οποτε δεν το στελνουμε καθολου
+            body: { title: title.trim(), body, ...(canEdit ? { status } : {}), reason: reason.trim() },
           }),
     onSuccess: (r) => {
       invalidate();
@@ -74,7 +75,8 @@ export function RequestSheet({ customer, request, onClose }: { customer: Custome
       busy={save.isPending || remove.isPending}
       error={save.error ?? remove.error}
       footer={
-        !isNew && (
+        // διαγραφη μονο για admin/editor
+        !isNew && canEdit && (
           <Button
             variant="plain"
             className="btn-destructive sheet-footer-start"
@@ -107,14 +109,17 @@ export function RequestSheet({ customer, request, onClose }: { customer: Custome
           required
         />
       </Field>
-      <Field label="Κατάσταση">
-        <Segmented label="Κατάσταση αιτήματος" value={status} options={REQUEST_STATUSES} onChange={setStatus} />
-      </Field>
+      {/* ο sales καταχωρει παντα σε To-do, χωρις workflow */}
+      {canEdit && (
+        <Field label="Κατάσταση">
+          <Segmented label="Κατάσταση αιτήματος" value={status} options={REQUEST_STATUSES} onChange={setStatus} />
+        </Field>
+      )}
       <Field label="Τι ζήτησε ο πελάτης" htmlFor="req-body">
         <textarea id="req-body" className="input" rows={8} value={body} onChange={(e) => setBody(e.target.value)} />
       </Field>
 
-      {isNew && (
+      {isNew && canEdit && (
         <div className="request-workflow-option">
           <label className="check-row">
             <input type="checkbox" checked={withWorkflow} onChange={(e) => setWithWorkflow(e.target.checked)} />

@@ -212,7 +212,7 @@ describe('Dev Portal API', () => {
     const server = () => app.getHttpServer();
 
     it('renames a customer (reason required, number stays 7 digits)', async () => {
-      await request(server()).post('/api/v1/customers').set(auth()).send({ customerNumber: '5555555', name: 'Old' }).expect(201);
+      await request(server()).post('/api/v1/customers').set(auth()).send({ customerNumber: '5555555', name: 'Old', type: 'fleet' }).expect(201);
       await request(server()).patch('/api/v1/customers/5555555').set(auth()).send({ name: 'New' }).expect(400);
       await request(server()).patch('/api/v1/customers/5555555').set(auth()).send({ customerNumber: '555', reason: 'r' }).expect(400);
       await request(server()).patch('/api/v1/customers/5555555').set(auth()).send({ customerNumber: '9000002', reason: 'r' }).expect(409);
@@ -220,12 +220,68 @@ describe('Dev Portal API', () => {
       expect(r.body.name).toBe('New');
     });
 
+    it('requires a valid customer type (role) on create, allows changing it', async () => {
+      await request(server()).post('/api/v1/customers').set(auth()).send({ customerNumber: '6666666', name: 'No type' }).expect(400);
+      await request(server()).post('/api/v1/customers').set(auth()).send({ customerNumber: '6666666', name: 'Bad', type: 'garage' }).expect(400);
+      const c = await request(server()).post('/api/v1/customers').set(auth())
+        .send({ customerNumber: '6666666', name: 'Typed', type: 'manufacturer' }).expect(201);
+      expect(c.body.type).toBe('manufacturer');
+      await request(server()).patch('/api/v1/customers/6666666').set(auth()).send({ type: 'garage', reason: 'r' }).expect(400);
+      const u = await request(server()).patch('/api/v1/customers/6666666').set(auth()).send({ type: 'bodyshop', reason: 'r' }).expect(200);
+      expect(u.body.type).toBe('bodyshop');
+      const o = await request(server()).get('/api/v1/customers/6666666').set(auth()).expect(200);
+      expect(o.body.type).toBe('bodyshop');
+      // και η βαση δεν δεχεται πελατη χωρις ρολο
+      const pg = await db.execute(sql`insert into customers (customer_number, name) values ('6666667', 'raw')`)
+        .then(() => 'no error', (e: any) => e.cause?.message ?? e.message);
+      expect(pg).toMatch(/null value in column "type"/);
+    });
+
+    it('associated customer numbers: shown on both sides, replaced on update, follow a renumber', async () => {
+      // ο 8100003 δεν υπαρχει ακομα στο portal
+      await request(server()).post('/api/v1/customers').set(auth())
+        .send({ customerNumber: '8100001', name: 'Assoc A', type: 'fleet', associatedNumbers: ['8100003', '12'] }).expect(400);
+      await request(server()).post('/api/v1/customers').set(auth())
+        .send({ customerNumber: '8100001', name: 'Assoc A', type: 'fleet', associatedNumbers: ['8100003', '8100003', '8100001'] }).expect(201);
+      let a = await request(server()).get('/api/v1/customers/8100001').set(auth()).expect(200);
+      expect(a.body.associated).toEqual([{ customerNumber: '8100003', name: null, type: null }]); // χωρις διπλα, χωρις τον εαυτο του
+
+      // ο B δηλωνει τον A → φαινεται και στον A, με ονομα και ρολο
+      await request(server()).post('/api/v1/customers').set(auth())
+        .send({ customerNumber: '8100002', name: 'Assoc B', type: 'expert', associatedNumbers: ['8100001'] }).expect(201);
+      a = await request(server()).get('/api/v1/customers/8100001').set(auth()).expect(200);
+      expect(a.body.associated).toEqual([
+        { customerNumber: '8100002', name: 'Assoc B', type: 'expert' },
+        { customerNumber: '8100003', name: null, type: null },
+      ]);
+
+      // ο 8100003 δημιουργειται αργοτερα: βλεπει ηδη τον A (το create δεν σβηνει οσους τον ειχαν δηλωσει)
+      await request(server()).post('/api/v1/customers').set(auth()).send({ customerNumber: '8100003', name: 'Assoc C', type: 'bodyshop' }).expect(201);
+      const cc = await request(server()).get('/api/v1/customers/8100003').set(auth()).expect(200);
+      expect(cc.body.associated.map((x: any) => x.customerNumber)).toEqual(['8100001']);
+
+      // ο A κραταει μονο τον C → η συνδεση με τον B σβηνεται και από τις δυο μεριες
+      await request(server()).patch('/api/v1/customers/8100001').set(auth()).send({ associatedNumbers: ['8100003'], reason: 'r' }).expect(200);
+      const b = await request(server()).get('/api/v1/customers/8100002').set(auth()).expect(200);
+      expect(b.body.associated).toEqual([]);
+
+      // αλλαγη αριθμου του C → ο A δειχνει στον νεο αριθμο
+      await request(server()).patch('/api/v1/customers/8100003').set(auth()).send({ customerNumber: '8100009', reason: 'r' }).expect(200);
+      a = await request(server()).get('/api/v1/customers/8100001').set(auth()).expect(200);
+      expect(a.body.associated.map((x: any) => x.customerNumber)).toEqual(['8100009']);
+
+      // PATCH χωρις associatedNumbers δεν πειραζει τη λιστα
+      await request(server()).patch('/api/v1/customers/8100001').set(auth()).send({ name: 'Assoc A2', reason: 'r' }).expect(200);
+      a = await request(server()).get('/api/v1/customers/8100001').set(auth()).expect(200);
+      expect(a.body.associated.map((x: any) => x.customerNumber)).toEqual(['8100009']);
+    });
+
     it('accepts only 7-digit customer numbers (API and database)', async () => {
       for (const bad of ['123456', '12345678', '12345a7', ' 1234567']) {
-        await request(server()).post('/api/v1/customers').set(auth()).send({ customerNumber: bad, name: 'X' }).expect(400);
+        await request(server()).post('/api/v1/customers').set(auth()).send({ customerNumber: bad, name: 'X', type: 'fleet' }).expect(400);
       }
-      await request(server()).post('/api/v1/customers').set(auth()).send({ customerNumber: '1234567', name: 'Seven' }).expect(201);
-      const pgMessage = await db.execute(sql`insert into customers (customer_number, name) values ('123', 'raw')`)
+      await request(server()).post('/api/v1/customers').set(auth()).send({ customerNumber: '1234567', name: 'Seven', type: 'expert' }).expect(201);
+      const pgMessage = await db.execute(sql`insert into customers (customer_number, name, type) values ('123', 'raw', 'fleet')`)
         .then(() => 'no error', (e: any) => e.cause?.message ?? e.message);
       expect(pgMessage).toMatch(/customer_number_7_digits/);
     });
@@ -446,10 +502,10 @@ describe('Dev Portal API', () => {
     const server = () => app.getHttpServer();
 
     it('accepts only http(s) URLs and can be cleared', async () => {
-      await request(server()).post('/api/v1/customers').set(auth()).send({ customerNumber: '3333333', name: 'G', gitUrl: 'not a url' }).expect(400);
-      await request(server()).post('/api/v1/customers').set(auth()).send({ customerNumber: '3333333', name: 'G', gitUrl: 'ftp://x.example.com/r' }).expect(400);
+      await request(server()).post('/api/v1/customers').set(auth()).send({ customerNumber: '3333333', name: 'G', type: 'bodyshop', gitUrl: 'not a url' }).expect(400);
+      await request(server()).post('/api/v1/customers').set(auth()).send({ customerNumber: '3333333', name: 'G', type: 'bodyshop', gitUrl: 'ftp://x.example.com/r' }).expect(400);
       const c = await request(server()).post('/api/v1/customers').set(auth())
-        .send({ customerNumber: '3333333', name: 'G', gitUrl: 'https://gitlab.example.com/dat/g' }).expect(201);
+        .send({ customerNumber: '3333333', name: 'G', type: 'bodyshop', gitUrl: 'https://gitlab.example.com/dat/g' }).expect(201);
       expect(c.body.gitUrl).toBe('https://gitlab.example.com/dat/g');
       await request(server()).patch('/api/v1/customers/3333333').set(auth()).send({ gitUrl: 'javascript:alert(1)', reason: 'r' }).expect(400);
       const cleared = await request(server()).patch('/api/v1/customers/3333333').set(auth()).send({ gitUrl: '', reason: 'r' }).expect(200);
@@ -687,7 +743,7 @@ describe('Dev Portal API', () => {
 
     it('rejects javascript:, data: and vbscript: URLs in gitUrl', async () => {
       for (const gitUrl of ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'data:text/html,<script>alert(1)</script>', 'vbscript:msgbox(1)']) {
-        await request(server()).post('/api/v1/customers').set(auth()).send({ customerNumber: '4444444', name: 'X', gitUrl }).expect(400);
+        await request(server()).post('/api/v1/customers').set(auth()).send({ customerNumber: '4444444', name: 'X', type: 'fleet', gitUrl }).expect(400);
         await request(server()).patch('/api/v1/customers/9000001').set(auth()).send({ gitUrl, reason: 'xss' }).expect(400);
       }
     });
@@ -732,7 +788,7 @@ describe('Dev Portal API', () => {
         ['post', '/api/v1/snippets'], ['patch', '/api/v1/snippets/1'],
         ['post', '/api/v1/wiki/articles'], ['patch', '/api/v1/wiki/articles/1'], ['delete', '/api/v1/wiki/articles/1'],
         ['post', '/api/v1/action-types'],
-        ['post', '/api/v1/customers'], ['patch', '/api/v1/customers/9000001'],
+        ['post', '/api/v1/customers'], ['patch', '/api/v1/customers/9000001'], ['delete', '/api/v1/customers/9000001'],
         ['post', '/api/v1/environments'],
         ['post', '/api/v1/customers/9000001/requests'], ['patch', '/api/v1/customer-requests/1'],
         ['delete', '/api/v1/customer-requests/1'], ['post', '/api/v1/customer-requests/1/workflow'],
@@ -780,6 +836,64 @@ describe('Dev Portal API', () => {
       // ενας editor δεν μπορει να αλλαξει ρολους (API key αντι για login, για να μη φαει το login rate limit)
       const key = await request(server()).post('/api/v1/api-keys').set(auth()).send({ name: 'role-editor', role: 'editor' }).expect(201);
       await request(server()).patch(`/api/v1/users/${id}`).set('X-API-Key', key.body.key).send({ role: 'admin' }).expect(403);
+    });
+
+    it('sales: reads everything, creates to-do requests without workflow, edits only its own', async () => {
+      const key = await request(server()).post('/api/v1/api-keys').set(auth()).send({ name: 'sales-check', role: 'sales' }).expect(201);
+      const sales = { 'X-API-Key': key.body.key };
+
+      await request(server()).get('/api/v1/customers/9000001').set(sales).expect(200);
+      await request(server()).get('/api/v1/rules').set(sales).expect(200);
+
+      const r = await request(server()).post('/api/v1/customers/9000001/requests').set(sales)
+        .send({ title: 'Από sales', body: 'Ο πελάτης ζητά…' }).expect(201);
+      expect(r.body).toMatchObject({ status: 'todo', author: 'apikey:sales-check', workflow: null });
+      await request(server()).post('/api/v1/customers/9000001/requests').set(sales).send({ title: 'x', status: 'done' }).expect(403);
+      await request(server()).post('/api/v1/customers/9000001/requests').set(sales).send({ title: 'x', workflowName: 'wf' }).expect(403);
+
+      // επεξεργαζεται το δικο του αιτημα (τιτλο/κειμενο, και status μονο αν μενει ιδιο)…
+      const edited = await request(server()).patch(`/api/v1/customer-requests/${r.body.id}`).set(sales)
+        .send({ title: 'Από sales (διόρθωση)', body: 'νέο', status: 'todo', reason: 'τυπογραφικό' }).expect(200);
+      expect(edited.body).toMatchObject({ title: 'Από sales (διόρθωση)', body: 'νέο', status: 'todo', author: 'apikey:sales-check' });
+      // …αλλα δεν αλλαζει το status
+      await request(server()).patch(`/api/v1/customer-requests/${r.body.id}`).set(sales).send({ status: 'done' }).expect(403);
+      // …και δεν πειραζει αιτηματα αλλων
+      const other = await request(server()).post('/api/v1/customers/9000001/requests').set(auth()).send({ title: 'Από admin' }).expect(201);
+      const denied = await request(server()).patch(`/api/v1/customer-requests/${other.body.id}`).set(sales)
+        .send({ title: 'hack', reason: 'r' }).expect(403);
+      expect(denied.body.message).toBe('Sales can only edit their own requests');
+      await request(server()).patch('/api/v1/customer-requests/999999').set(sales).send({ title: 'x', reason: 'r' }).expect(404);
+
+      // καμια αλλη εγγραφη
+      await request(server()).delete(`/api/v1/customer-requests/${r.body.id}`).set(sales).expect(403);
+      await request(server()).post(`/api/v1/customer-requests/${r.body.id}/workflow`).set(sales).send({ name: 'wf' }).expect(403);
+      await request(server()).post('/api/v1/rules').set(sales).send({ name: 'x', code: 'x' }).expect(403);
+      await request(server()).patch('/api/v1/customers/9000001').set(sales).send({ name: 'x', reason: 'r' }).expect(403);
+      await request(server()).get('/api/v1/users').set(sales).expect(403);
+    });
+
+    it('an admin can delete a customer: its requests go with it, shared items stay, history keeps a delete entry', async () => {
+      const cust = await request(server()).post('/api/v1/customers').set(auth()).send({ customerNumber: '7654321', name: 'To Delete', type: 'other_partner' }).expect(201);
+      const other = await request(server()).get('/api/v1/customers/9000001').set(auth()).expect(200);
+      const req = await request(server()).post('/api/v1/customers/7654321/requests').set(auth())
+        .send({ title: 'Request of deleted customer' }).expect(201);
+      const wf = await request(server()).post('/api/v1/workflows').set(auth())
+        .send({ name: 'Shared WF of deleted customer', trigger: 'πάντα', customerIds: [cust.body.id, other.body.id] }).expect(201);
+
+      await request(server()).delete('/api/v1/customers/7654321').set(auth()).send({}).expect(400); // χωρις λογο
+      const key = await request(server()).post('/api/v1/api-keys').set(auth()).send({ name: 'del-editor', role: 'editor' }).expect(201);
+      await request(server()).delete('/api/v1/customers/7654321').set('X-API-Key', key.body.key).send({ reason: 'x' }).expect(403);
+
+      const res = await request(server()).delete('/api/v1/customers/7654321').set(auth()).send({ reason: 'test cleanup' }).expect(200);
+      expect(res.body).toEqual({ deleted: '7654321' });
+      await request(server()).get('/api/v1/customers/7654321').set(auth()).expect(404);
+      await request(server()).get(`/api/v1/customer-requests/${req.body.id}`).set(auth()).expect(404);
+      await request(server()).delete('/api/v1/customers/7654321').set(auth()).send({ reason: 'again' }).expect(404);
+      // το κοινο workflow μενει
+      await request(server()).get(`/api/v1/workflows/${wf.body.id}`).set(auth()).expect(200);
+
+      const log = await db.execute(sql`select action, reason from change_log where entity_type = 'Customer' and action like 'delete%'`);
+      expect((log.rows ?? log)).toEqual(expect.arrayContaining([{ action: 'delete "7654321 To Delete"', reason: 'test cleanup' }]));
     });
 
     it('production config fails fast: weak JWT_SECRET, missing or wildcard CORS_ORIGIN; Swagger off', async () => {

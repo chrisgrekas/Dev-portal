@@ -2,15 +2,15 @@
 // Ο πελάτης είναι το κεντρικό σημείο του portal:
 //   GET /customers/:customerNumber          → workflows, rules, rulesets (μέσω workflows)
 //   GET /customers/:customerNumber/history  → μόνο οι αλλαγές που αφορούν τον πελάτη
-import { BadRequestException, Body, ConflictException, Controller, Get, Module, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Module, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsInt, IsNotEmpty, IsOptional, IsString, IsUrl, Matches, Max, Min, ValidateIf, MaxLength } from 'class-validator';
-import { and, desc, eq, exists, ilike, inArray, or, sql, SQL } from 'drizzle-orm';
+import { ArrayMaxSize, IsArray, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUrl, Matches, Max, Min, ValidateIf, MaxLength } from 'class-validator';
+import { and, desc, eq, exists, ilike, inArray, notInArray, or, sql, SQL } from 'drizzle-orm';
 import { InjectDb } from '../db/db.module';
 import type { DB } from '../db/client';
 import {
-  changeLog, CUSTOMER_NUMBER_RE, customerRequests, customers, environments, ruleCustomers, ruleEnvironments, rules, rulesetCustomers, rulesets, rulesetSteps,
+  changeLog, CUSTOMER_NUMBER_RE, CUSTOMER_TYPES, type CustomerType, customerAssociations, customerRequests, customers, environments, ruleCustomers, ruleEnvironments, rules, rulesetCustomers, rulesets, rulesetSteps,
   ruleVersions, workflowCustomers, workflows, workflowSteps,
 } from '../db/schema';
 import { ListQuery, offset } from '../common/pagination';
@@ -23,21 +23,35 @@ const NUMBER_MESSAGE = 'customerNumber must be exactly 7 digits';
 const GIT_MESSAGE = 'gitUrl must be a valid http(s) URL';
 // require_tld: false για να περνανε και εσωτερικα urls χωρις .com (π.χ. http://gitlab/...)
 const GIT_URL_OPTIONS = { require_protocol: true, protocols: ['http', 'https'], require_tld: false };
+const ASSOCIATED_MESSAGE = 'associatedNumbers must be 7-digit customer numbers';
+const MAX_ASSOCIATED = 50;
+type Tx = Parameters<Parameters<DB['transaction']>[0]>[0];
 
 class CreateCustomerDto {
   @ApiProperty({ example: '3131411', description: 'Ακριβώς 7 ψηφία' })
   @IsString() @MaxLength(MAX.short) @Matches(CUSTOMER_NUMBER_RE, { message: NUMBER_MESSAGE }) customerNumber: string;
   @ApiProperty() @IsString() @MaxLength(MAX.short) @IsNotEmpty() name: string;
+  @ApiProperty({ enum: CUSTOMER_TYPES, description: 'Ρόλος πελάτη (υποχρεωτικός)' }) @IsIn(CUSTOMER_TYPES) type: CustomerType;
   @ApiPropertyOptional({ example: 'https://git.example.com/dat/atlantiki' })
   // το ValidateIf σημαινει: αν στειλει κενο string μην ελεγξεις το url (κενο = δεν εχει git)
   @IsOptional() @ValidateIf((o) => o.gitUrl !== '') @MaxLength(MAX.url) @IsUrl(GIT_URL_OPTIONS, { message: GIT_MESSAGE }) gitUrl?: string;
+  @ApiPropertyOptional({ type: [String], example: ['1234567'], description: 'Συνεργαζόμενοι αριθμοί πελάτη (7 ψηφία)' })
+  @IsOptional() @IsArray() @ArrayMaxSize(MAX_ASSOCIATED) @Matches(CUSTOMER_NUMBER_RE, { each: true, message: ASSOCIATED_MESSAGE })
+  associatedNumbers?: string[];
 }
 class UpdateCustomerDto {
   @ApiPropertyOptional({ description: 'Νέος αριθμός (ακριβώς 7 ψηφία)' })
   @IsOptional() @IsString() @MaxLength(MAX.short) @Matches(CUSTOMER_NUMBER_RE, { message: NUMBER_MESSAGE }) customerNumber?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.short) @IsNotEmpty() name?: string;
+  @ApiPropertyOptional({ enum: CUSTOMER_TYPES }) @IsOptional() @IsIn(CUSTOMER_TYPES) type?: CustomerType;
   @ApiPropertyOptional({ nullable: true, description: 'Κενό ή null → αφαιρείται' })
   @IsOptional() @ValidateIf((o) => o.gitUrl !== '') @MaxLength(MAX.url) @IsUrl(GIT_URL_OPTIONS, { message: GIT_MESSAGE }) gitUrl?: string | null;
+  @ApiPropertyOptional({ type: [String], description: 'Αντικαθιστά ΟΛΗ τη λίστα συνεργαζόμενων αριθμών ([] = καμία)' })
+  @IsOptional() @IsArray() @ArrayMaxSize(MAX_ASSOCIATED) @Matches(CUSTOMER_NUMBER_RE, { each: true, message: ASSOCIATED_MESSAGE })
+  associatedNumbers?: string[];
+  @ApiProperty() @IsString() @MaxLength(MAX.text) @IsNotEmpty() reason: string;
+}
+class DeleteCustomerDto {
   @ApiProperty() @IsString() @MaxLength(MAX.text) @IsNotEmpty() reason: string;
 }
 // φιλτρα για το ιστορικο του πελατη
@@ -75,6 +89,40 @@ export class CustomersController {
     const [customer] = await this.db.select().from(customers).where(eq(customers.customerNumber, customerNumber));
     if (!customer) throw new NotFoundException(`Customer ${customerNumber} not found`);
     return customer;
+  }
+
+  /**
+   * Οι συνεργαζόμενοι αριθμοί ενός πελάτη, και από τις δύο μεριές: όσους δήλωσε ο ίδιος + όσους πελάτες
+   * τον έχουν δηλώσει. Για όσους υπάρχουν στο portal επιστρέφεται και όνομα/ρόλος (αλλιώς null).
+   */
+  private async associated(c: { id: number; customerNumber: string }) {
+    const direct = await this.db.select({ n: customerAssociations.associatedNumber }).from(customerAssociations)
+      .where(eq(customerAssociations.customerId, c.id));
+    const reverse = await this.db.select({ n: customers.customerNumber }).from(customerAssociations)
+      .innerJoin(customers, eq(customers.id, customerAssociations.customerId))
+      .where(eq(customerAssociations.associatedNumber, c.customerNumber));
+    const numbers = [...new Set([...direct, ...reverse].map((r) => r.n))].filter((n) => n !== c.customerNumber).sort();
+    if (!numbers.length) return [];
+    const known = await this.db.select({ customerNumber: customers.customerNumber, name: customers.name, type: customers.type })
+      .from(customers).where(inArray(customers.customerNumber, numbers));
+    const byNumber = new Map(known.map((k) => [k.customerNumber, k]));
+    return numbers.map((n) => byNumber.get(n) ?? { customerNumber: n, name: null, type: null });
+  }
+
+  /**
+   * Ορίζει τους συνεργαζόμενους αριθμούς ώστε να είναι ΑΚΡΙΒΩΣ η λίστα. Με pruneReverse σβήνει και όσες
+   * συνδέσεις είχαν κάνει άλλοι πελάτες προς αυτόν και δεν είναι πια στη λίστα (αφού φαίνονται κι εδώ).
+   */
+  private async setAssociations(tx: Tx, c: { id: number; customerNumber: string }, list: string[], pruneReverse: boolean) {
+    const numbers = [...new Set(list)].filter((n) => n !== c.customerNumber);
+    await tx.delete(customerAssociations).where(eq(customerAssociations.customerId, c.id));
+    if (numbers.length) await tx.insert(customerAssociations).values(numbers.map((n) => ({ customerId: c.id, associatedNumber: n })));
+    if (pruneReverse) {
+      const owners = this.db.select({ id: customers.id }).from(customers)
+        .where(numbers.length ? notInArray(customers.customerNumber, numbers) : undefined);
+      await tx.delete(customerAssociations)
+        .where(and(eq(customerAssociations.associatedNumber, c.customerNumber), inArray(customerAssociations.customerId, owners)));
+    }
   }
 
   /** Τα workflows, rules και rulesets ενός πελάτη (προαιρετικά μόνο ενός περιβάλλοντος). */
@@ -155,7 +203,7 @@ export class CustomersController {
   // GET /customers/1234567 - ο πελατης με ολα του
   async overview(@Param('customerNumber') customerNumber: string) {
     const customer = await this.findByNumber(customerNumber);
-    return { ...customer, ...(await this.children(customer.id)) };
+    return { ...customer, associated: await this.associated(customer), ...(await this.children(customer.id)) };
   }
 
   @Get(':customerNumber/history')
@@ -212,16 +260,43 @@ export class CustomersController {
       if (dup) throw new ConflictException('Customer number already exists');
     }
     return this.db.transaction(async (tx) => {
-      const [c] = await tx.update(customers)
-        .set({
-          ...(dto.customerNumber ? { customerNumber: dto.customerNumber } : {}),
-          ...(dto.name ? { name: dto.name.trim() } : {}),
-          // αν στειλει κενο η null σβηνουμε το git url
-          ...(dto.gitUrl !== undefined ? { gitUrl: dto.gitUrl?.trim() || null } : {}),
-        })
-        .where(eq(customers.id, current.id)).returning();
+      const changes = {
+        ...(dto.customerNumber ? { customerNumber: dto.customerNumber } : {}),
+        ...(dto.name ? { name: dto.name.trim() } : {}),
+        ...(dto.type ? { type: dto.type } : {}),
+        // αν στειλει κενο η null σβηνουμε το git url
+        ...(dto.gitUrl !== undefined ? { gitUrl: dto.gitUrl?.trim() || null } : {}),
+      };
+      // το drizzle δεν δεχεται update χωρις τιμες (π.χ. αλλαζουν μονο οι συνεργαζομενοι αριθμοι)
+      const [c] = Object.keys(changes).length
+        ? await tx.update(customers).set(changes).where(eq(customers.id, current.id)).returning()
+        : [current];
+      // αλλαξε ο αριθμος: οι αλλοι πελατες που τον ειχαν δηλωσει να δειχνουν στον νεο
+      if (c.customerNumber !== current.customerNumber) {
+        await tx.update(customerAssociations).set({ associatedNumber: c.customerNumber })
+          .where(eq(customerAssociations.associatedNumber, current.customerNumber));
+      }
+      if (dto.associatedNumbers !== undefined) await this.setAssociations(tx, c, dto.associatedNumbers, true);
       await this.changes.log({ entityType: 'Customer', entityId: c.id, action: 'update', reason: dto.reason, author: authorOf(p) }, tx);
       return c;
+    });
+  }
+
+  /**
+   * Διαγραφή πελάτη (μόνο admin). Η βάση (onDelete cascade) σβήνει μαζί τα αιτήματά του και τα
+   * workflows των αιτημάτων. Τα κοινά workflows / rules / rulesets / snippets ΔΕΝ σβήνονται:
+   * απλώς αποσυνδέονται από τον πελάτη. Το ιστορικό μένει, με μια εγγραφή «delete».
+   */
+  @Roles('admin') @Delete(':customerNumber') @ApiOperation({ summary: 'Διαγραφή πελάτη (μαζί με τα αιτήματά του)' })
+  async remove(@Param('customerNumber') customerNumber: string, @Body() dto: DeleteCustomerDto, @CurrentUser() p: Principal) {
+    const current = await this.findByNumber(customerNumber);
+    return this.db.transaction(async (tx) => {
+      await tx.delete(customers).where(eq(customers.id, current.id));
+      await this.changes.log({
+        entityType: 'Customer', entityId: current.id, action: `delete "${current.customerNumber} ${current.name}"`,
+        reason: dto.reason.trim(), author: authorOf(p),
+      }, tx);
+      return { deleted: current.customerNumber };
     });
   }
 
@@ -231,8 +306,10 @@ export class CustomersController {
     if (dup) throw new ConflictException('Customer number already exists');
     return this.db.transaction(async (tx) => {
       const [c] = await tx.insert(customers)
-        .values({ customerNumber: dto.customerNumber, name: dto.name.trim(), gitUrl: dto.gitUrl?.trim() || null })
+        .values({ customerNumber: dto.customerNumber, name: dto.name.trim(), type: dto.type, gitUrl: dto.gitUrl?.trim() || null })
         .returning();
+      // σε νεο πελατη ΔΕΝ σβηνουμε οσους τον ειχαν ηδη δηλωσει (πριν καν υπαρξει στο portal)
+      if (dto.associatedNumbers?.length) await this.setAssociations(tx, c, dto.associatedNumbers, false);
       await this.changes.log({ entityType: 'Customer', entityId: c.id, action: 'create', author: authorOf(p) }, tx);
       return c;
     });
