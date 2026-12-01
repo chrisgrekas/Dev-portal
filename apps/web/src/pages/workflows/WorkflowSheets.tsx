@@ -2,10 +2,11 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
-import type { CustomerRef, WorkflowDetail, WorkflowStep } from '../../api/types';
+import { STEP_COLORS, STEP_SHAPES } from '../../api/types';
+import type { CustomerRef, StepColor, StepShape, WorkflowDetail, WorkflowStep } from '../../api/types';
 import { CustomersField } from '../../components/Pickers';
 import { Sheet } from '../../components/Sheet';
-import { Field } from '../../components/ui';
+import { Field, Segmented } from '../../components/ui';
 import { useEnvironments } from '../../lib/hooks';
 
 function useInvalidateWorkflow() {
@@ -46,7 +47,8 @@ export function WorkflowSheet({
         trigger: trigger.trim(),
         description: description.trim() || (isNew ? undefined : ''),
         environmentId: isNew ? (environmentId ?? undefined) : environmentId,
-        customerIds: customers.map((c) => c.id),
+        // Workflow αιτήματος πελάτη: δεν δένεται με πελάτες (ζει μόνο στο αίτημα).
+        customerIds: workflow?.requestId ? undefined : customers.map((c) => c.id),
         reason: reason.trim() || undefined,
       };
       return isNew
@@ -114,9 +116,13 @@ export function WorkflowSheet({
           ))}
         </select>
       </Field>
-      <Field label="Πελάτες" htmlFor="wf-customers">
-        <CustomersField id="wf-customers" value={customers} onChange={setCustomers} />
-      </Field>
+      {workflow?.request ? (
+        <p className="sheet-note">Workflow του αιτήματος «{workflow.request.title}» — δεν εμφανίζεται στα Workflows του πελάτη.</p>
+      ) : (
+        <Field label="Πελάτες" htmlFor="wf-customers">
+          <CustomersField id="wf-customers" value={customers} onChange={setCustomers} />
+        </Field>
+      )}
       <Field label={isNew ? 'Αιτιολογία' : 'Γιατί γίνεται η αλλαγή;'} htmlFor="wf-reason">
         <input
           id="wf-reason"
@@ -140,7 +146,7 @@ export function StepSheet({
 }: {
   workflowId: number;
   steps: Pick<WorkflowStep, 'order'>[];
-  step?: Pick<WorkflowStep, 'id' | 'name' | 'order' | 'description'>;
+  step?: Pick<WorkflowStep, 'id' | 'name' | 'order' | 'description' | 'shape' | 'color'>;
   onClose: () => void;
 }) {
   const invalidate = useInvalidateWorkflow();
@@ -149,20 +155,35 @@ export function StepSheet({
   const [name, setName] = useState(step?.name ?? '');
   const [order, setOrder] = useState(String(step?.order ?? nextOrder));
   const [description, setDescription] = useState(step?.description ?? '');
+  const [shape, setShape] = useState<StepShape | 'auto'>(step?.shape ?? 'auto');
+  const [color, setColor] = useState<StepColor | null>(step?.color ?? null);
   const [reason, setReason] = useState('');
   const orderNum = Number(order);
   const orderValid = order.trim() !== '' && Number.isInteger(orderNum);
+  // αιτιολογία μόνο όταν αλλάζει περιεχόμενο· σχήμα/χρώμα είναι εμφάνιση
+  const contentChanged =
+    !isNew && (name.trim() !== step.name || orderNum !== step.order || description.trim() !== (step.description ?? ''));
+  const lookChanged = !isNew && ((shape === 'auto' ? null : shape) !== step.shape || color !== step.color);
 
   const m = useMutation({
     mutationFn: () =>
       isNew
         ? api<WorkflowStep>(`/workflows/${workflowId}/steps`, {
             method: 'POST',
-            body: { name: name.trim(), order: orderNum, description: description.trim() || undefined },
+            body: {
+              name: name.trim(),
+              order: orderNum,
+              description: description.trim() || undefined,
+              shape: shape === 'auto' ? undefined : shape,
+              color: color ?? undefined,
+            },
           })
         : api<WorkflowStep>(`/workflows/${workflowId}/steps/${step.id}`, {
             method: 'PATCH',
-            body: { name: name.trim(), order: orderNum, description: description.trim(), reason: reason.trim() },
+            body: {
+              ...(contentChanged ? { name: name.trim(), order: orderNum, description: description.trim(), reason: reason.trim() } : {}),
+              ...(lookChanged ? { shape: shape === 'auto' ? null : shape, color } : {}),
+            },
           }),
     onSuccess: () => {
       invalidate(workflowId);
@@ -176,7 +197,7 @@ export function StepSheet({
       onClose={onClose}
       onSubmit={() => m.mutate()}
       submitLabel={isNew ? 'Προσθήκη' : 'Αποθήκευση'}
-      submitDisabled={!name.trim() || !orderValid || (!isNew && !reason.trim())}
+      submitDisabled={!name.trim() || !orderValid || (!isNew && (!(contentChanged || lookChanged) || (contentChanged && !reason.trim())))}
       busy={m.isPending}
       error={m.error}
     >
@@ -195,7 +216,39 @@ export function StepSheet({
       >
         <textarea id="step-notes" className="input" rows={4} value={description} onChange={(e) => setDescription(e.target.value)} />
       </Field>
-      {!isNew && (
+      <Field label="Σχήμα στο διάγραμμα" hint="«Αυτόματο»: από τις μεταβάσεις (αρχή/τέλος, βήμα, απόφαση).">
+        <Segmented
+          label="Σχήμα"
+          value={shape}
+          options={[{ value: 'auto' as const, label: 'Αυτόματο' }, ...STEP_SHAPES]}
+          onChange={setShape}
+        />
+      </Field>
+      <Field label="Χρώμα">
+        <div className="swatches" role="radiogroup" aria-label="Χρώμα">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={color === null}
+            className={`swatch swatch-default${color === null ? ' active' : ''}`}
+            title="Προεπιλογή"
+            onClick={() => setColor(null)}
+          />
+          {STEP_COLORS.map((c) => (
+            <button
+              key={c.value}
+              type="button"
+              role="radio"
+              aria-checked={color === c.value}
+              className={`swatch wf-color-${c.value}${color === c.value ? ' active' : ''}`}
+              title={c.label}
+              aria-label={c.label}
+              onClick={() => setColor(c.value)}
+            />
+          ))}
+        </div>
+      </Field>
+      {contentChanged && (
         <Field label="Γιατί γίνεται η αλλαγή;" htmlFor="step-reason">
           <input id="step-reason" className="input" value={reason} onChange={(e) => setReason(e.target.value)} required />
         </Field>
@@ -253,6 +306,50 @@ export function TransitionSheet({ workflowId, steps, onClose }: { workflowId: nu
       <Field label="Ετικέτα" htmlFor="tr-label" hint="Προαιρετικό, π.χ. «απόρριψη».">
         <input id="tr-label" className="input" value={label} onChange={(e) => setLabel(e.target.value)} />
       </Field>
+    </Sheet>
+  );
+}
+
+/** Επιβεβαίωση διαγραφής βήματος. */
+export function DeleteStepSheet({
+  workflowId,
+  step,
+  transitions,
+  onClose,
+  onDeleted,
+}: {
+  workflowId: number;
+  step: { id: number; name: string; rulesetCount: number };
+  transitions: number;
+  onClose: () => void;
+  onDeleted?: () => void;
+}) {
+  const invalidate = useInvalidateWorkflow();
+  const m = useMutation({
+    mutationFn: () => api(`/workflows/${workflowId}/steps/${step.id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      invalidate(workflowId);
+      onDeleted?.();
+      onClose();
+    },
+  });
+  return (
+    <Sheet
+      title="Διαγραφή βήματος"
+      onClose={onClose}
+      onSubmit={() => m.mutate()}
+      submitLabel="Διαγραφή"
+      submitVariant="danger"
+      busy={m.isPending}
+      error={m.error}
+    >
+      <p className="sheet-note">
+        Θα διαγραφεί το βήμα <strong>«{step.name}»</strong>
+        {transitions > 0 && <> μαζί με {transitions === 1 ? '1 μετάβαση' : `${transitions} μεταβάσεις`}</>}.
+        {step.rulesetCount > 0 && (
+          <> Τα rulesets που τρέχουν εδώ δεν σβήνονται· απλώς δεν θα συνδέονται πια με αυτό το βήμα.</>
+        )}
+      </p>
     </Sheet>
   );
 }

@@ -55,44 +55,43 @@
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #000000;
-    --surface: #1c1c1e;
-    --surface-raised: #2c2c2e;
-    --fill: rgba(118, 118, 128, 0.24);
-    --fill-strong: rgba(118, 118, 128, 0.34);
-    --fill-subtle: rgba(118, 118, 128, 0.12);
-    --text: #f5f5f7;
-    --text-2: #a1a1a6;
-    --text-3: #8e8e93;
-    --separator: rgba(84, 84, 88, 0.5);
-    --border: rgba(255, 255, 255, 0.06);
+/* Σκούρο θέμα: το data-theme το βάζει το lib/theme.ts (Σύστημα / Ανοιχτό / Σκούρο). */
+:root[data-theme='dark'] {
+  --bg: #000000;
+  --surface: #1c1c1e;
+  --surface-raised: #2c2c2e;
+  --fill: rgba(118, 118, 128, 0.24);
+  --fill-strong: rgba(118, 118, 128, 0.34);
+  --fill-subtle: rgba(118, 118, 128, 0.12);
+  --text: #f5f5f7;
+  --text-2: #a1a1a6;
+  --text-3: #8e8e93;
+  --separator: rgba(84, 84, 88, 0.5);
+  --border: rgba(255, 255, 255, 0.06);
 
-    --accent: #0a84ff;
-    --accent-hover: #409cff;
-    --accent-text: #2997ff;
-    --accent-soft: rgba(10, 132, 255, 0.18);
-    --focus: rgba(10, 132, 255, 0.6);
+  --accent: #0a84ff;
+  --accent-hover: #409cff;
+  --accent-text: #2997ff;
+  --accent-soft: rgba(10, 132, 255, 0.18);
+  --focus: rgba(10, 132, 255, 0.6);
 
-    --green: #30d158;
-    --green-bg: rgba(48, 209, 88, 0.16);
-    --red: #ff6961;
-    --red-bg: rgba(255, 69, 58, 0.16);
-    --orange: #ffb340;
-    --orange-bg: rgba(255, 159, 10, 0.16);
+  --green: #30d158;
+  --green-bg: rgba(48, 209, 88, 0.16);
+  --red: #ff6961;
+  --red-bg: rgba(255, 69, 58, 0.16);
+  --orange: #ffb340;
+  --orange-bg: rgba(255, 159, 10, 0.16);
 
-    --code-bg: #161617;
-    --nav-bg: rgba(22, 22, 23, 0.72);
-    --backdrop: rgba(0, 0, 0, 0.55);
-    --logo-glyph: #1d1d1f;
+  --code-bg: #161617;
+  --nav-bg: rgba(22, 22, 23, 0.72);
+  --backdrop: rgba(0, 0, 0, 0.55);
+  --logo-glyph: #1d1d1f;
 
-    --shadow-sm: none;
-    --shadow: 0 0 0 1px rgba(255, 255, 255, 0.04);
-    --shadow-lg: 0 24px 80px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --shadow-sm: none;
+  --shadow: 0 0 0 1px rgba(255, 255, 255, 0.04);
+  --shadow-lg: 0 24px 80px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.06);
 
-    color-scheme: dark;
-  }
+  color-scheme: dark;
 }
 
 /* ---------- Base ---------- */
@@ -302,6 +301,22 @@ textarea {
   background: var(--accent);
   color: #fff;
   text-decoration: none;
+}
+.menu-theme {
+  padding: 6px 10px 8px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--separator);
+}
+.menu-theme-label {
+  color: var(--text-2);
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+.menu-theme .segmented {
+  display: flex;
+}
+.menu-theme .segmented button {
+  flex: 1;
 }
 
 /* ---------- Main ---------- */
@@ -1387,14 +1402,12 @@ a.list-row > .icon:last-child {
   --wf-soft-text: #1d1d1f;
   --wf-canvas-dot: rgba(0, 0, 0, 0.07);
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --wf-terminal: #0a84ff;
-    --wf-strong: #2f6fd6;
-    --wf-soft: rgba(10, 132, 255, 0.2);
-    --wf-soft-text: #f5f5f7;
-    --wf-canvas-dot: rgba(255, 255, 255, 0.08);
-  }
+:root[data-theme='dark'] {
+  --wf-terminal: #0a84ff;
+  --wf-strong: #2f6fd6;
+  --wf-soft: rgba(10, 132, 255, 0.2);
+  --wf-soft-text: #f5f5f7;
+  --wf-canvas-dot: rgba(255, 255, 255, 0.08);
 }
 
 .wf-canvas {
@@ -1505,6 +1518,158 @@ a.list-row > .icon:last-child {
 }
 .wf-node:active {
   transform: scale(0.98);
+}
+/* μετακίνηση με το ποντίκι (editors) */
+.wf-node.draggable {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.wf-node.dragging {
+  z-index: 2;
+  cursor: grabbing;
+  transform: scale(1.03);
+  transition: box-shadow 0.18s var(--ease);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
+}
+/* χρώματα βημάτων: αλλάζουν τις μεταβλητές μόνο για τον κόμβο (και το δείγμα στη φόρμα) */
+.wf-color-blue { --wf-terminal: #0062e3; --wf-strong: #4d8ef5; --wf-soft: #d4e7fc; --wf-line: #0071e3; }
+.wf-color-green { --wf-terminal: #1d8a3a; --wf-strong: #34a853; --wf-soft: #d5f0dc; --wf-line: #2c9a4b; }
+.wf-color-orange { --wf-terminal: #c45500; --wf-strong: #f08a24; --wf-soft: #fde5cc; --wf-line: #e07a10; }
+.wf-color-red { --wf-terminal: #c62828; --wf-strong: #e5534b; --wf-soft: #fbdada; --wf-line: #d64541; }
+.wf-color-purple { --wf-terminal: #6e3fc4; --wf-strong: #9468e0; --wf-soft: #e7dcfa; --wf-line: #8657d6; }
+.wf-color-gray { --wf-terminal: #48484a; --wf-strong: #8e8e93; --wf-soft: #e5e5ea; --wf-line: #8e8e93; }
+:root[data-theme='dark'] .wf-color-blue { --wf-terminal: #0a84ff; --wf-strong: #2f6fd6; --wf-soft: rgba(10, 132, 255, 0.2); --wf-line: #0a84ff; }
+:root[data-theme='dark'] .wf-color-green { --wf-terminal: #30d158; --wf-strong: #248a3d; --wf-soft: rgba(48, 209, 88, 0.2); --wf-line: #30d158; }
+:root[data-theme='dark'] .wf-color-orange { --wf-terminal: #ff9f0a; --wf-strong: #c46f00; --wf-soft: rgba(255, 159, 10, 0.2); --wf-line: #ff9f0a; }
+:root[data-theme='dark'] .wf-color-red { --wf-terminal: #ff453a; --wf-strong: #c9342b; --wf-soft: rgba(255, 69, 58, 0.2); --wf-line: #ff453a; }
+:root[data-theme='dark'] .wf-color-purple { --wf-terminal: #bf5af2; --wf-strong: #8944ab; --wf-soft: rgba(191, 90, 242, 0.2); --wf-line: #bf5af2; }
+:root[data-theme='dark'] .wf-color-gray { --wf-terminal: #8e8e93; --wf-strong: #636366; --wf-soft: rgba(142, 142, 147, 0.22); --wf-line: #8e8e93; }
+
+/* επιλογή χρώματος στη φόρμα του βήματος */
+.swatches {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  background: var(--wf-terminal);
+  background-clip: padding-box;
+  box-shadow: inset 0 0 0 2px var(--surface);
+  cursor: pointer;
+}
+.swatch-default {
+  background: linear-gradient(135deg, var(--wf-terminal) 50%, var(--wf-soft) 50%);
+}
+.swatch.active {
+  border-color: var(--text);
+}
+.swatch:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--surface), 0 0 0 4px var(--focus);
+}
+
+/* μενού δεξιού κλικ */
+.context-menu {
+  position: fixed;
+  z-index: 50;
+  min-width: 190px;
+  padding: 5px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--separator);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+}
+.context-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.context-menu-item:hover,
+.context-menu-item:focus-visible {
+  outline: none;
+  background: var(--fill);
+}
+.context-menu-item.danger {
+  color: var(--red);
+}
+.context-menu-item.danger:hover,
+.context-menu-item.danger:focus-visible {
+  background: var(--red-bg);
+}
+.context-menu-gap {
+  width: 14px;
+}
+
+/* τελείες σύνδεσης: φαίνονται με hover στο βήμα, και σε όλα όσο τραβάς γραμμή */
+.wf-handle {
+  position: absolute;
+  z-index: 3;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 2px solid var(--wf-line);
+  opacity: 0;
+  cursor: crosshair;
+  touch-action: none;
+  transition: opacity 0.15s var(--ease), transform 0.15s var(--ease);
+}
+.wf-handle::before {
+  /* μεγαλύτερη περιοχή για να πιάνεται εύκολα */
+  content: '';
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+}
+.wf-handle-top { left: 50%; top: -2px; }
+.wf-handle-bottom { left: 50%; top: calc(100% + 2px); }
+.wf-handle-left { left: -2px; top: 50%; }
+.wf-handle-right { left: calc(100% + 2px); top: 50%; }
+.wf-node:hover .wf-handle,
+.wf-stage.linking .wf-handle {
+  opacity: 1;
+}
+.wf-handle:hover {
+  transform: scale(1.3);
+  background: var(--wf-line);
+}
+.wf-stage.linking .wf-node {
+  cursor: crosshair;
+}
+.wf-node.link-target {
+  box-shadow: 0 0 0 4px var(--focus);
+}
+.wf-decision.link-target {
+  box-shadow: none;
+  filter: drop-shadow(0 0 6px var(--focus));
+}
+.wf-node.link-source .wf-handle {
+  opacity: 1;
+}
+.wf-edge-draft {
+  stroke-dasharray: 6 5;
+}
+
+.wf-reset-layout {
+  padding: 0 12px;
+  white-space: nowrap;
 }
 .wf-node:focus-visible {
   outline: none;
@@ -2276,6 +2441,123 @@ a.list-row > .icon:last-child {
 }
 .form-grid-number {
   grid-template-columns: minmax(140px, 180px) minmax(0, 1fr);
+}
+
+/* ---------- Αιτήματα πελάτη ---------- */
+.request-list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.request-card {
+  padding: 18px 20px 16px;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.request-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.request-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+/* status ως badge που ανοίγει λίστα επιλογών */
+.status-select {
+  appearance: none;
+  border: 0;
+  padding-right: 22px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 11px) 50%, calc(100% - 7px) 50%;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
+}
+.status-select:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.status-select option {
+  color: var(--text);
+  background: var(--surface);
+}
+.request-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.request-meta {
+  margin: 4px 0 0;
+  color: var(--text-3);
+  font-size: 13px;
+}
+.request-body {
+  margin: 12px 0 0;
+  color: var(--text);
+  font-size: 14.5px;
+  line-height: 1.55;
+  white-space: pre-wrap; /* όπως το έγραψε ο χρήστης — απλό κείμενο, όχι HTML */
+  overflow-wrap: anywhere;
+}
+.request-foot {
+  margin-top: 14px;
+}
+.request-foot .link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.request-workflow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 14px;
+  font-weight: 500;
+}
+.request-workflow:hover {
+  text-decoration: none;
+  filter: brightness(0.97);
+}
+.request-workflow-meta {
+  color: var(--text-3);
+  font-weight: 400;
+  font-size: 13px;
+}
+.request-workflow-option {
+  display: grid;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--fill-subtle);
+}
+.check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 14.5px;
+  cursor: pointer;
+}
+.check-row input {
+  width: 17px;
+  height: 17px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+  flex: none;
 }
 
 /* ---------- Customer Hub ---------- */
@@ -3089,15 +3371,18 @@ a.chain-pill:hover {
 .log-reason {
   white-space: normal;
 }
+.log-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
 .log-author {
-  flex: none;
-  color: var(--text-2);
-  font-size: 13px;
-  max-width: 220px;
+  color: var(--text-3);
+  font-size: 12.5px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding-top: 1px;
 }
 
 /* ---------- Sheet (modal) ---------- */
@@ -3587,9 +3872,6 @@ a.chain-pill:hover {
   }
   .form-grid-wide-first {
     grid-template-columns: 1fr;
-  }
-  .log-author {
-    display: none;
   }
   .sheet {
     width: 100vw;

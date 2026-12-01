@@ -6,6 +6,7 @@ import type { Response } from 'express';
  * Οτιδήποτε άλλο (σφάλμα βάσης, bug) γράφεται στο log του server και ο client παίρνει μόνο
  * ένα γενικό 500 — ποτέ μήνυμα SQL, stack trace ή εσωτερικά ονόματα.
  */
+// το @Catch() χωρις ορισμα πιανει ΟΛΑ τα exceptions, οχι μονο τα HttpException
 @Catch()
 export class SafeExceptionFilter implements ExceptionFilter {
   private readonly log = new Logger('Unhandled');
@@ -14,6 +15,7 @@ export class SafeExceptionFilter implements ExceptionFilter {
     const res = host.switchToHttp().getResponse<Response>();
     const req = host.switchToHttp().getRequest<{ method: string; url: string }>();
 
+    // τα δικα μας λαθη (NotFoundException κτλ) τα στελνουμε οπως ειναι γιατι τα μηνυματα τους τα γραψαμε εμεις
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
       if (status < 500) {
@@ -30,6 +32,7 @@ export class SafeExceptionFilter implements ExceptionFilter {
     }
 
     // Στο log: μέθοδος + path (χωρίς query/body, που μπορεί να έχουν δεδομένα) και το σφάλμα.
+    // κοβουμε το query string γιατι μπορει να εχει μεσα ευαισθητα δεδομενα
     const path = req.url.split('?')[0];
     this.log.error(`${req.method} ${path}`, exception instanceof Error ? exception.stack : String(exception));
     res.status(HttpStatus.INTERNAL_SERVER_ERROR).json({ statusCode: 500, message: 'Internal server error' });

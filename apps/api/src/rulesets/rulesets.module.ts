@@ -1,10 +1,12 @@
+// εδω ειναι ολα μαζι (dto, service, controller, module) σε ενα αρχειο γιατι ειναι μικρο
+// αν μεγαλωσει να το σπασουμε σε αρχεια οπως τα rules
 import { Body, Controller, Get, Injectable, Module, NotFoundException, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiCookieAuth, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { ArrayUnique, IsArray, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 import { and, asc, eq, exists, ilike, or, sql } from 'drizzle-orm';
 import { InjectDb } from '../db/db.module';
 import type { DB } from '../db/client';
-import { rulesetCustomers, rulesetRules, rulesets, rulesetSteps, workflowCustomers, workflowSteps } from '../db/schema';
+import { rulesetCustomers, rulesetRules, rulesets, rulesetSteps, workflowCustomers, workflows, workflowSteps } from '../db/schema';
 import { ChangeLogService } from '../common/changelog.service';
 import { ListQuery, offset } from '../common/pagination';
 import { setLinks } from '../common/links';
@@ -12,8 +14,10 @@ import { authorOf, CurrentUser, Principal, Roles } from '../auth/auth.decorators
 import { MAX } from '../common/limits';
 
 /** Κενό ή μόνο κενά → null. */
+// π.χ. '   ' γινεται null, 'abc' μενει 'abc', και αν δεν σταλθηκε καθολου μενει undefined (δεν το αγγιζουμε)
 const blankToNull = (v?: string) => (v === undefined ? undefined : v.trim() || null);
 
+// ενα ruleset μπορει να τρεχει σε βηματα workflow Η απευθειας σε πελατες (η και στα δυο)
 class CreateRulesetDto {
   @ApiProperty() @IsString() @MaxLength(MAX.short) @IsNotEmpty() name: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.text) description?: string;
@@ -24,6 +28,7 @@ class CreateRulesetDto {
   @ApiPropertyOptional({ type: [Number], description: 'Βήματα workflow όπου τρέχει' })
   @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) stepIds?: number[];
   @ApiPropertyOptional({ type: [Number], description: 'Rules με τη σειρά εκτέλεσης' })
+  // η σειρα στον πινακα ειναι και η σειρα εκτελεσης! το πρωτο τρεχει πρωτο
   @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) ruleIds?: number[];
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.text) reason?: string;
 }
@@ -44,13 +49,21 @@ export class RulesetsService {
   async list(q: ListQuery) {
     const where = and(
       q.search ? or(ilike(rulesets.name, `%${q.search}%`), ilike(rulesets.description, `%${q.search}%`)) : undefined,
-      // «Χωρίς πελάτη»: δεν ανήκει απευθείας σε πελάτη και δεν τρέχει σε βήμα workflow που ανήκει σε πελάτη.
+      // «Χωρίς πελάτη»: δεν ανήκει απευθείας σε πελάτη και δεν τρέχει σε βήμα workflow που ανήκει σε πελάτη
+      // (είτε μέσω workflow_customers είτε επειδή είναι workflow αιτήματος πελάτη).
+      // εδω γραψαμε raw sql γιατι ηταν πολυ μπερδεμενο με τον query builder
+      // ειναι τρια not exists: 1) βημα σε workflow πελατη 2) βημα σε workflow αιτηματος 3) απευθειας πελατης
       q.withoutCustomer
         ? sql`not exists (
             select 1 from ${rulesetSteps}
             join ${workflowSteps} on ${workflowSteps.id} = ${rulesetSteps.stepId}
             join ${workflowCustomers} on ${workflowCustomers.workflowId} = ${workflowSteps.workflowId}
             where ${rulesetSteps.rulesetId} = ${rulesets.id})
+          and not exists (
+            select 1 from ${rulesetSteps}
+            join ${workflowSteps} on ${workflowSteps.id} = ${rulesetSteps.stepId}
+            join ${workflows} on ${workflows.id} = ${workflowSteps.workflowId}
+            where ${rulesetSteps.rulesetId} = ${rulesets.id} and ${workflows.requestId} is not null)
           and not exists (select 1 from ${rulesetCustomers} where ${rulesetCustomers.rulesetId} = ${rulesets.id})`
         : undefined,
     );
@@ -63,6 +76,7 @@ export class RulesetsService {
     const rs = await this.db.query.rulesets.findFirst({
       where: eq(rulesets.id, id),
       with: {
+        // τα rules με την σειρα τους, και απο το καθε rule μονο id, ονομα, περιγραφη (δεν χρειαζομαστε τον κωδικα εδω)
         rules: { orderBy: [asc(rulesetRules.order)], with: { rule: { columns: { id: true, name: true, description: true } } } },
         steps: { with: { step: { with: { workflow: { columns: { id: true, name: true } } } } } },
         customers: { with: { customer: { columns: { id: true, name: true, customerNumber: true } } } },
@@ -73,10 +87,12 @@ export class RulesetsService {
       ...rs,
       rules: rs.rules.map((r) => ({ ...r.rule, order: r.order })),
       steps: rs.steps.map((s) => ({ id: s.step.id, name: s.step.name, workflow: s.step.workflow })),
+      // ταξινομουμε τους πελατες με το νουμερο τους για να φαινονται παντα με την ιδια σειρα
       customers: rs.customers.map((c) => c.customer).sort((a, b) => a.customerNumber.localeCompare(b.customerNumber)),
     };
   }
 
+  // σαν το setLinks αλλα κραταει και την σειρα (order = η θεση στον πινακα)
   private async setRules(tx: any, id: number, ruleIds?: number[]) {
     if (ruleIds === undefined) return;
     await tx.delete(rulesetRules).where(eq(rulesetRules.rulesetId, id));
@@ -86,6 +102,7 @@ export class RulesetsService {
   async create(dto: CreateRulesetDto, author: string) {
     const id = await this.db.transaction(async (tx) => {
       const [rs] = await tx.insert(rulesets)
+        // το ?? null ειναι γιατι στο create δεν θελουμε undefined, θελουμε null στην βαση
         .values({ name: dto.name, description: dto.description, trigger: blankToNull(dto.trigger) ?? null }).returning();
       await setLinks(tx, rulesetSteps, rulesetSteps.rulesetId, rs.id, 'stepId', 'rulesetId', dto.stepIds);
       await setLinks(tx, rulesetCustomers, rulesetCustomers.rulesetId, rs.id, 'customerId', 'rulesetId', dto.customerIds);
@@ -100,6 +117,7 @@ export class RulesetsService {
     await this.db.transaction(async (tx) => {
       const { reason, stepIds, ruleIds, customerIds, trigger, ...fields } = dto;
       const res = await tx.update(rulesets)
+        // το trigger το βαζουμε μονο αν σταλθηκε, αλιως θα το σβηναμε καθε φορα
         .set({ ...fields, ...(trigger !== undefined ? { trigger: blankToNull(trigger) } : {}), updatedAt: new Date() })
         .where(eq(rulesets.id, id)).returning({ id: rulesets.id });
       if (!res.length) throw new NotFoundException(`Ruleset ${id} not found`);
@@ -116,6 +134,7 @@ export class RulesetsService {
 @Controller('rulesets')
 export class RulesetsController {
   constructor(private svc: RulesetsService) {}
+  // GET /rulesets και GET /rulesets/:id
   @Get() list(@Query() q: ListQuery) { return this.svc.list(q); }
   @Get(':id') get(@Param('id', ParseIntPipe) id: number) { return this.svc.get(id); }
   @Roles('admin', 'editor') @Post()

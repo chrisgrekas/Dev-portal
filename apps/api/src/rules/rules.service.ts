@@ -9,6 +9,8 @@ import { setLinks } from '../common/links';
 import { CreateRuleDto, CreateVersionDto, UpdateRuleDto } from './rules.dto';
 
 // Σταθερή σειρά πεδίων για κάθε ενέργεια — ό,τι είναι κενό παραλείπεται.
+// με αυτη την σειρα αποθηκευονται τα πεδια καθε ενεργειας στην βαση
+// αν προσθεσεις καινουργιο πεδιο στο RuleAction ΠΡΕΠΕΙ να το βαλεις και εδω αλιως χανεται
 const ACTION_KEYS = [
   'id', 'typeName', 'layout', 'title', 'method', 'url', 'headers', 'request', 'response',
   'content', 'targetRuleId', 'targetRuleName', 'statusName', 'conditionNote',
@@ -17,6 +19,7 @@ const ACTION_KEYS = [
 type VersionContent = { code: string; triggerCondition: string | null; actions: RuleAction[] | null };
 
 /** JSON με ταξινομημένα κλειδιά: το jsonb της Postgres δεν κρατά τη σειρά των κλειδιών. */
+// παραδειγμα: {b:1, a:2} και {a:2, b:1} δινουν το ιδιο string, ετσι μπορουμε να τα συγκρινουμε
 function stable(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`;
   if (v && typeof v === 'object') {
@@ -25,6 +28,7 @@ function stable(v: unknown): string {
   return JSON.stringify(v ?? null);
 }
 
+// ελεγχει αν δυο εκδοσεις ειναι ακριβως ιδιες (για να μην φτιαχνουμε αδικα καινουργια εκδοση)
 const sameContent = (a: VersionContent, b: VersionContent) =>
   a.code === b.code && (a.triggerCondition ?? null) === (b.triggerCondition ?? null) && stable(a.actions ?? null) === stable(b.actions ?? null);
 
@@ -33,20 +37,24 @@ export class RulesService {
   constructor(@InjectDb() private db: DB, private changes: ChangeLogService) {}
 
   async list(q: ListQuery) {
+    // χτιζουμε το where κομματι κομματι, οτι φιλτρο δεν δοθηκε ειναι undefined και το and() το αγνοει
     const where = and(
       q.search ? or(ilike(rules.name, `%${q.search}%`), ilike(rules.description, `%${q.search}%`)) : undefined,
+      // exists = υπαρχει τουλαχιστον μια γραμμη στον ruleCustomers για αυτο το rule και αυτον τον πελατη
       q.customerId
         ? exists(this.db.select().from(ruleCustomers).where(and(eq(ruleCustomers.ruleId, rules.id), eq(ruleCustomers.customerId, q.customerId))))
         : undefined,
       q.environmentId
         ? exists(this.db.select().from(ruleEnvironments).where(and(eq(ruleEnvironments.ruleId, rules.id), eq(ruleEnvironments.environmentId, q.environmentId))))
         : undefined,
+      // notExists = το rule δεν εχει κανεναν πελατη
       q.withoutCustomer ? notExists(this.db.select().from(ruleCustomers).where(eq(ruleCustomers.ruleId, rules.id))) : undefined,
     );
     const items = await this.db
       .select({
         id: rules.id, name: rules.name, description: rules.description, myclaimId: rules.myclaimId,
         source: rules.source, updatedAt: rules.updatedAt,
+        // subquery που βρισκει την μεγαλυτερη εκδοση για καθε rule
         currentVersion: sql<number>`(select max(${ruleVersions.version}) from ${ruleVersions} where ${ruleVersions.ruleId} = ${rules.id})`,
       })
       .from(rules).where(where).orderBy(rules.name).limit(q.pageSize).offset(offset(q));
@@ -55,6 +63,7 @@ export class RulesService {
   }
 
   async get(id: number) {
+    // το db.query με with: φερνει και τα σχετικα δεδομενα με μια φορα (για αυτο χρειαζονται τα relations στο schema)
     const rule = await this.db.query.rules.findFirst({
       where: eq(rules.id, id),
       with: {
@@ -64,9 +73,11 @@ export class RulesService {
       },
     });
     if (!rule) throw new NotFoundException(`Rule ${id} not found`);
+    // η τρεχουσα εκδοση ειναι αυτη με το μεγαλυτερο νουμερο
     const [current] = await this.db.select().from(ruleVersions)
       .where(eq(ruleVersions.ruleId, id)).orderBy(desc(ruleVersions.version)).limit(1);
     return {
+      // τα customers ερχονται σαν [{customer: {...}}] απο τον ενδιαμεσο πινακα, οποτε τα ισιωνουμε σε [{...}]
       ...rule,
       customers: rule.customers.map((c) => c.customer),
       environments: rule.environments.map((e) => e.environment),
@@ -83,6 +94,7 @@ export class RulesService {
    * Χωρίς self-reference· τα ονόματα έρχονται από τον πίνακα rules (όχι από το αποθηκευμένο targetRuleName).
    */
   private async chain(id: number, actions: RuleAction[] | null) {
+    // μαζευουμε τα ids των rules που καλει αυτο (χωρις διπλα και χωρις τον εαυτο του)
     const targetIds = [...new Set(
       (actions ?? [])
         .filter((a) => a.layout === 'rule_ref' && typeof a.targetRuleId === 'number' && a.targetRuleId !== id)
@@ -93,6 +105,10 @@ export class RulesService {
       : new Map<number, string>();
     const calls = targetIds.filter((t) => names.has(t)).map((t) => ({ id: t, name: names.get(t)! }));
 
+    // εδω γραψαμε SQL με το χερι γιατι με το drizzle δεν βγαινε το jsonb_array_elements
+    // το join lateral παιρνει για καθε rule μονο την τελευταια εκδοση του
+    // μετα κοιταμε αν καποια ενεργεια της ειναι Apply Rule προς το δικο μας id
+    // το ${id} ειναι ασφαλες, το drizzle το κανει parameter
     const res = await this.db.execute<{ id: number; name: string }>(sql`
       select r.id, r.name
       from ${rules} r
@@ -105,6 +121,7 @@ export class RulesService {
           where a->>'layout' = 'rule_ref' and a->>'targetRuleId' = ${String(id)}
         )
       order by r.name`);
+    // το Number() χρειαζεται γιατι απο το execute τα νουμερα μπορει να ερθουν σαν string
     const calledBy = res.rows.map((r) => ({ id: Number(r.id), name: r.name }));
     return { calls, calledBy };
   }
@@ -114,15 +131,18 @@ export class RulesService {
    * και το όνομα του rule στα «Apply Rule» από τη βάση (όχι από τον client).
    */
   private async normalize(dto: { code?: string; triggerCondition?: string; actions?: Partial<RuleAction>[] }): Promise<VersionContent> {
+    // αν δεν εχει κωδικα βαζουμε κενο string γιατι η στηλη ειναι notNull
     const code = dto.code ?? '';
     const triggerCondition = dto.triggerCondition?.trim() || null;
     if (!dto.actions?.length) return { code, triggerCondition, actions: null };
 
+    // καθε ενεργεια πρεπει να εχει μοναδικο id, αλιως το diff στο frontend μπερδευεται
     const ids = dto.actions.map((a) => a.id);
     if (new Set(ids).size !== ids.length) throw new BadRequestException('Duplicate action id');
     const targetIds = [...new Set(dto.actions.map((a) => a.targetRuleId).filter((x): x is number => typeof x === 'number'))];
     const names = new Map<number, string>();
     if (targetIds.length) {
+      // ελεγχουμε οτι τα rules που καλουνται υπαρχουν πραγματικα
       const found = await this.db.select({ id: rules.id, name: rules.name }).from(rules).where(inArray(rules.id, targetIds));
       found.forEach((r) => names.set(r.id, r.name));
       if (found.length !== targetIds.length) throw new BadRequestException('Unknown targetRuleId');
@@ -130,10 +150,12 @@ export class RulesService {
 
     const actions = dto.actions.map((a) => {
       const src: Record<string, unknown> = { ...a, typeName: a.typeName?.trim() };
+      // το ονομα το παιρνουμε απο την βαση και οχι απο αυτο που εστειλε ο client (μπορει να ειναι παλιο)
       src.targetRuleName = a.targetRuleId ? names.get(a.targetRuleId) : undefined;
       const out: Record<string, unknown> = {};
       for (const k of ACTION_KEYS) {
         const v = src[k];
+        // πεταμε τα αδεια πεδια για να μην γεμιζει η βαση με κενα strings
         if (v === undefined || v === null || (typeof v === 'string' && v.trim() === '')) continue;
         out[k] = v;
       }
@@ -144,6 +166,7 @@ export class RulesService {
 
   async create(dto: CreateRuleDto, author: string) {
     const content = await this.normalize(dto);
+    // ολα μεσα σε transaction: αν σκασει κατι στην μεση δεν μενει μισο rule χωρις εκδοση
     const id = await this.db.transaction(async (tx) => {
       const [rule] = await tx.insert(rules)
         .values({ name: dto.name, description: dto.description, myclaimId: dto.myclaimId, extra: dto.extra })
@@ -151,17 +174,21 @@ export class RulesService {
       await setLinks(tx, ruleCustomers, ruleCustomers.ruleId, rule.id, 'customerId', 'ruleId', dto.customerIds);
       await setLinks(tx, ruleEnvironments, ruleEnvironments.ruleId, rule.id, 'environmentId', 'ruleId', dto.environmentIds);
       const reason = dto.reason || 'Αρχική καταχώρηση';
+      // η πρωτη εκδοση ειναι παντα η 1
       await tx.insert(ruleVersions).values({ ruleId: rule.id, version: 1, ...content, reason, author });
       await this.changes.log({ entityType: 'Rule', entityId: rule.id, action: 'create', reason, author }, tx);
       return rule.id;
     });
+    // το get το κανουμε εξω απο το transaction για να δει τα δεδομενα αφου εγινε commit
     return this.get(id);
   }
 
   async update(id: number, dto: UpdateRuleDto, author: string) {
     await this.db.transaction(async (tx) => {
+      // βγαζουμε εξω οτι δεν ειναι στηλη του πινακα rules, τα υπολοιπα (name, description...) πανε στο set
       const { reason, customerIds, environmentIds, ...fields } = dto;
       const res = await tx.update(rules).set({ ...fields, updatedAt: new Date() }).where(eq(rules.id, id)).returning({ id: rules.id });
+      // αν το returning ειναι αδειο σημαινει οτι δεν υπαρχει rule με αυτο το id
       if (!res.length) throw new NotFoundException(`Rule ${id} not found`);
       await setLinks(tx, ruleCustomers, ruleCustomers.ruleId, id, 'customerId', 'ruleId', customerIds);
       await setLinks(tx, ruleEnvironments, ruleEnvironments.ruleId, id, 'environmentId', 'ruleId', environmentIds);
@@ -189,6 +216,8 @@ export class RulesService {
   async addVersion(id: number, dto: CreateVersionDto, author: string, source: 'manual' | 'sync' = 'manual') {
     const content = await this.normalize(dto);
     return this.db.transaction(async (tx) => {
+      // for update = κλειδωνει την γραμμη μεχρι να τελειωσει το transaction
+      // αν πατησουν δυο ατομα αποθηκευση ταυτοχρονα ο δευτερος περιμενει και παιρνει σωστο νουμερο
       const locked = await tx.execute(sql`select id from rules where id = ${id} for update`);
       if (!locked.rows.length) throw new NotFoundException(`Rule ${id} not found`);
       const [latest] = await tx.select().from(ruleVersions)
@@ -198,6 +227,7 @@ export class RulesService {
       const [v] = await tx.insert(ruleVersions)
         .values({ ruleId: id, version: (latest?.version ?? 0) + 1, ...content, reason: dto.reason, author, source })
         .returning();
+      // ενημερωνουμε και το updatedAt του rule για να φαινεται πρωτο στις προσφατες αλλαγες
       await tx.update(rules).set({ updatedAt: new Date() }).where(eq(rules.id, id));
       await this.changes.log({ entityType: 'Rule', entityId: id, action: `version ${v.version}`, reason: dto.reason, author }, tx);
       return v;

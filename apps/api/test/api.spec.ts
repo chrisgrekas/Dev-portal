@@ -126,6 +126,60 @@ describe('Dev Portal API', () => {
     });
   });
 
+  describe('workflow diagram layout', () => {
+    const server = () => app.getHttpServer();
+    it('saves dragged step positions without reason or history, and resets them', async () => {
+      const wf = await request(server()).post('/api/v1/workflows').set(auth()).send({ name: 'Layout wf', trigger: 'πάντα' }).expect(201);
+      const a = await request(server()).post(`/api/v1/workflows/${wf.body.id}/steps`).set(auth()).send({ name: 'A', order: 1 }).expect(201);
+      const b = await request(server()).post(`/api/v1/workflows/${wf.body.id}/steps`).set(auth()).send({ name: 'B', order: 2 }).expect(201);
+      const before = await request(server()).get('/api/v1/changelog?pageSize=1').set(auth()).expect(200);
+
+      const g = await request(server()).put(`/api/v1/workflows/${wf.body.id}/layout`).set(auth())
+        .send({ positions: [{ stepId: a.body.id, x: 120, y: 40 }] }).expect(200);
+      expect(g.body.nodes.find((n: any) => n.id === a.body.id)).toMatchObject({ x: 120, y: 40 });
+      expect(g.body.nodes.find((n: any) => n.id === b.body.id)).toMatchObject({ x: null, y: null });
+
+      const after = await request(server()).get('/api/v1/changelog?pageSize=1').set(auth()).expect(200);
+      expect(after.body.total).toBe(before.body.total); // μόνο εμφάνιση: όχι στο ιστορικό
+
+      await request(server()).put(`/api/v1/workflows/${wf.body.id}/layout`).set(auth()).send({ positions: [{ stepId: 1, x: 1, y: 1 }] }).expect(400); // ξένο βήμα
+      await request(server()).put(`/api/v1/workflows/${wf.body.id}/layout`).set(auth()).send({ positions: [{ stepId: a.body.id, x: -5, y: 1 }] }).expect(400);
+
+      const reset = await request(server()).delete(`/api/v1/workflows/${wf.body.id}/layout`).set(auth()).expect(200);
+      expect(reset.body.nodes.every((n: any) => n.x === null && n.y === null)).toBe(true);
+    });
+
+    it('shape and color need no reason; deleting a step removes its transitions', async () => {
+      const wf = await request(server()).post('/api/v1/workflows').set(auth()).send({ name: 'Look wf', trigger: 'πάντα' }).expect(201);
+      const a = await request(server()).post(`/api/v1/workflows/${wf.body.id}/steps`).set(auth()).send({ name: 'A', order: 1, color: 'green' }).expect(201);
+      const b = await request(server()).post(`/api/v1/workflows/${wf.body.id}/steps`).set(auth()).send({ name: 'B', order: 2 }).expect(201);
+      expect(a.body.color).toBe('green');
+      await request(server()).post(`/api/v1/workflows/${wf.body.id}/transitions`).set(auth()).send({ fromStepId: a.body.id, toStepId: b.body.id }).expect(201);
+      // διπλή μετάβαση -> 409· προς τον εαυτό του επιτρέπεται (μία φορά)
+      await request(server()).post(`/api/v1/workflows/${wf.body.id}/transitions`).set(auth()).send({ fromStepId: a.body.id, toStepId: b.body.id }).expect(409);
+      await request(server()).post(`/api/v1/workflows/${wf.body.id}/transitions`).set(auth()).send({ fromStepId: a.body.id, toStepId: a.body.id }).expect(201);
+      await request(server()).post(`/api/v1/workflows/${wf.body.id}/transitions`).set(auth()).send({ fromStepId: a.body.id, toStepId: a.body.id }).expect(409);
+
+      const steps = `/api/v1/workflows/${wf.body.id}/steps`;
+      await request(server()).patch(`${steps}/${b.body.id}`).set(auth()).send({ shape: 'decision', color: 'purple' }).expect(200);
+      await request(server()).patch(`${steps}/${b.body.id}`).set(auth()).send({ color: 'pink' }).expect(400);
+      await request(server()).patch(`${steps}/${b.body.id}`).set(auth()).send({ name: 'B2', color: 'red' }).expect(400); // όνομα θέλει reason
+      await request(server()).patch(`${steps}/${b.body.id}`).set(auth()).send({}).expect(400);
+      let g = await request(server()).get(`/api/v1/workflows/${wf.body.id}/graph`).set(auth()).expect(200);
+      expect(g.body.nodes.find((n: any) => n.id === b.body.id)).toMatchObject({ shape: 'decision', color: 'purple' });
+      // πίσω στο αυτόματο
+      await request(server()).patch(`${steps}/${b.body.id}`).set(auth()).send({ shape: null, color: null }).expect(200);
+
+      await request(server()).delete(`${steps}/${a.body.id}`).set(auth()).expect(200);
+      await request(server()).delete(`${steps}/${a.body.id}`).set(auth()).expect(404);
+      g = await request(server()).get(`/api/v1/workflows/${wf.body.id}/graph`).set(auth()).expect(200);
+      expect(g.body.nodes).toEqual([expect.objectContaining({ id: b.body.id, shape: null, color: null })]);
+      expect(g.body.edges).toEqual([]);
+      const log = await request(server()).get(`/api/v1/changelog?entityType=Workflow&entityId=${wf.body.id}`).set(auth()).expect(200);
+      expect(log.body.items.map((e: any) => e.action)).toContain('delete step "A"');
+    });
+  });
+
   describe('workflows per customer', () => {
     const server = () => app.getHttpServer();
 
@@ -498,6 +552,98 @@ describe('Dev Portal API', () => {
     });
   });
 
+  describe('customer requests', () => {
+    const server = () => app.getHttpServer();
+
+    it('records the author automatically and ignores an author sent by the client', async () => {
+      await request(server()).post('/api/v1/customers/9000002/requests').set(auth())
+        .send({ title: 'x', author: 'someone@else.com' }).expect(400); // forbidNonWhitelisted
+      const r = await request(server()).post('/api/v1/customers/9000002/requests').set(auth())
+        .send({ title: 'Νέο πεδίο στο Deeplink', body: 'Ο πελάτης θέλει το πεδίο vin στο link.' }).expect(201);
+      expect(r.body).toMatchObject({ title: 'Νέο πεδίο στο Deeplink', author: 'admin@example.com', workflow: null });
+
+      const list = await request(server()).get('/api/v1/customers/9000002/requests').set(auth()).expect(200);
+      expect(list.body[0].id).toBe(r.body.id); // νεότερα πρώτα
+      await request(server()).get('/api/v1/customers/8888881/requests').set(auth()).expect(404); // δεν υπάρχει
+    });
+
+    it('a workflow made from a request lives only in the request — never in the Workflows lists', async () => {
+      const r = await request(server()).post('/api/v1/customers/9000002/requests').set(auth())
+        .send({ title: 'Ροή εκχώρησης', workflowName: 'Ροή αιτήματος εκχώρησης' }).expect(201);
+      const wfId = r.body.workflow.id;
+      expect(r.body.workflow).toEqual({ id: wfId, name: 'Ροή αιτήματος εκχώρησης', stepCount: 0 });
+
+      // ανοίγει κανονικά (βήματα, διάγραμμα) και ξέρει σε ποιο αίτημα ανήκει
+      const wf = await request(server()).get(`/api/v1/workflows/${wfId}`).set(auth()).expect(200);
+      expect(wf.body.request).toEqual({ id: r.body.id, title: 'Ροή εκχώρησης', customer: { id: 2, customerNumber: '9000002', name: expect.any(String) } });
+      expect(wf.body.customers).toEqual([]);
+      await request(server()).post(`/api/v1/workflows/${wfId}/steps`).set(auth()).send({ name: 'Νέο', order: 1 }).expect(201);
+
+      // όχι στα Workflows του πελάτη, όχι στη λίστα workflows, όχι στο «Όλα»
+      const cust = await request(server()).get('/api/v1/customers/9000002').set(auth()).expect(200);
+      expect(cust.body.workflows.map((w: any) => w.id)).not.toContain(wfId);
+      const all = await request(server()).get('/api/v1/workflows?pageSize=100').set(auth()).expect(200);
+      expect(all.body.items.map((w: any) => w.id)).not.toContain(wfId);
+      const orphans = await request(server()).get('/api/v1/workflows?withoutCustomer=true&pageSize=100').set(auth()).expect(200);
+      expect(orphans.body.items.map((w: any) => w.id)).not.toContain(wfId);
+
+      // δεν «μετακομίζει» στα Workflows πελάτη
+      await request(server()).patch(`/api/v1/workflows/${wfId}`).set(auth()).send({ customerIds: [2], reason: 'r' }).expect(400);
+
+      // το ιστορικό του πελάτη δείχνει αίτημα και workflow
+      const hist = await request(server()).get('/api/v1/customers/9000002/history?pageSize=100').set(auth()).expect(200);
+      expect(hist.body.items).toEqual(expect.arrayContaining([
+        expect.objectContaining({ entityType: 'CustomerRequest', entityId: r.body.id, entityName: 'Ροή εκχώρησης', author: 'admin@example.com' }),
+        expect.objectContaining({ entityType: 'Workflow', entityId: wfId, entityName: 'Ροή αιτήματος εκχώρησης' }),
+      ]));
+
+      // σβήνοντας το αίτημα σβήνεται και το workflow του
+      await request(server()).delete(`/api/v1/customer-requests/${r.body.id}`).set(auth()).expect(200);
+      await request(server()).get(`/api/v1/workflows/${wfId}`).set(auth()).expect(404);
+    });
+
+    it('adds a workflow to an existing request once; edits need a reason', async () => {
+      const r = await request(server()).post('/api/v1/customers/9000001/requests').set(auth()).send({ title: 'Αλλαγή status' }).expect(201);
+      await request(server()).patch(`/api/v1/customer-requests/${r.body.id}`).set(auth()).send({ body: 'λεπτομέρειες' }).expect(400);
+      const upd = await request(server()).patch(`/api/v1/customer-requests/${r.body.id}`).set(auth())
+        .send({ body: 'λεπτομέρειες', reason: 'συμπλήρωση' }).expect(200);
+      expect(upd.body.body).toBe('λεπτομέρειες');
+      expect(upd.body.author).toBe('admin@example.com'); // ο αρχικός author δεν αλλάζει
+
+      const withWf = await request(server()).post(`/api/v1/customer-requests/${r.body.id}/workflow`).set(auth()).send({ name: 'Ροή status' }).expect(201);
+      expect(withWf.body.workflow.name).toBe('Ροή status');
+      await request(server()).post(`/api/v1/customer-requests/${r.body.id}/workflow`).set(auth()).send({ name: 'Δεύτερη' }).expect(409);
+    });
+
+    it('has a status (default To-do); a status-only change needs no reason and is logged', async () => {
+      const r = await request(server()).post('/api/v1/customers/9000001/requests').set(auth()).send({ title: 'Status test' }).expect(201);
+      expect(r.body.status).toBe('todo');
+      const held = await request(server()).post('/api/v1/customers/9000001/requests').set(auth())
+        .send({ title: 'Σε αναμονή', status: 'on_hold' }).expect(201);
+      expect(held.body.status).toBe('on_hold');
+      await request(server()).post('/api/v1/customers/9000001/requests').set(auth()).send({ title: 'x', status: 'nope' }).expect(400);
+
+      const upd = await request(server()).patch(`/api/v1/customer-requests/${r.body.id}`).set(auth()).send({ status: 'in_progress' }).expect(200);
+      expect(upd.body.status).toBe('in_progress');
+      await request(server()).patch(`/api/v1/customer-requests/${r.body.id}`).set(auth()).send({ status: 'done', title: 'νέος' }).expect(400); // μαζί με άλλο πεδίο θέλει reason
+      await request(server()).patch(`/api/v1/customer-requests/${r.body.id}`).set(auth()).send({}).expect(400);
+
+      const hist = await request(server()).get('/api/v1/customers/9000001/history?pageSize=100').set(auth()).expect(200);
+      expect(hist.body.items).toEqual(expect.arrayContaining([
+        expect.objectContaining({ entityType: 'CustomerRequest', entityId: r.body.id, action: 'status todo in_progress', author: 'admin@example.com' }),
+      ]));
+      // status + πεδία μαζί: δύο εγγραφές, η αιτιολογία στην αλλαγή πεδίων
+      await request(server()).patch(`/api/v1/customer-requests/${r.body.id}`).set(auth()).send({ status: 'done', title: 'νέος', reason: 'τέλος' }).expect(200);
+      const hist2 = await request(server()).get('/api/v1/customers/9000001/history?pageSize=100').set(auth()).expect(200);
+      const mine = hist2.body.items.filter((e: any) => e.entityType === 'CustomerRequest' && e.entityId === r.body.id);
+      expect(mine.map((e: any) => [e.action, e.reason])).toEqual(expect.arrayContaining([['status in_progress done', null], ['update', 'τέλος']]));
+      // ίδιο status ξανά: καμία νέα εγγραφή
+      await request(server()).patch(`/api/v1/customer-requests/${r.body.id}`).set(auth()).send({ status: 'done' }).expect(200);
+      const hist3 = await request(server()).get('/api/v1/customers/9000001/history?pageSize=100').set(auth()).expect(200);
+      expect(hist3.body.total).toBe(hist2.body.total);
+    });
+  });
+
   // ---------- Security ----------
   // Τελευταίο describe: το τελευταίο test εξαντλεί το όριο του login για αυτή την IP.
   describe('security', () => {
@@ -581,12 +727,16 @@ describe('Dev Portal API', () => {
         ['post', '/api/v1/rulesets'], ['patch', '/api/v1/rulesets/1'],
         ['post', '/api/v1/workflows'], ['patch', '/api/v1/workflows/1'], ['post', '/api/v1/workflows/1/steps'],
         ['patch', '/api/v1/workflows/1/steps/1'], ['post', '/api/v1/workflows/1/transitions'],
+        ['put', '/api/v1/workflows/1/layout'], ['delete', '/api/v1/workflows/1/layout'],
+        ['delete', '/api/v1/workflows/1/steps/1'],
         ['post', '/api/v1/snippets'], ['patch', '/api/v1/snippets/1'],
         ['post', '/api/v1/wiki/articles'], ['patch', '/api/v1/wiki/articles/1'], ['delete', '/api/v1/wiki/articles/1'],
         ['post', '/api/v1/action-types'],
         ['post', '/api/v1/customers'], ['patch', '/api/v1/customers/9000001'],
         ['post', '/api/v1/environments'],
-        ['post', '/api/v1/users'], ['post', '/api/v1/api-keys'], ['delete', '/api/v1/api-keys/1'],
+        ['post', '/api/v1/customers/9000001/requests'], ['patch', '/api/v1/customer-requests/1'],
+        ['delete', '/api/v1/customer-requests/1'], ['post', '/api/v1/customer-requests/1/workflow'],
+        ['post', '/api/v1/users'], ['patch', '/api/v1/users/1'], ['post', '/api/v1/api-keys'], ['delete', '/api/v1/api-keys/1'],
       ];
       for (const [method, path] of writes) {
         const res = await (request(server()) as any)[method](path).set(viewer).send({});
@@ -604,6 +754,32 @@ describe('Dev Portal API', () => {
       // …και ένας χρήστης που διαγράφεται χάνει αμέσως την πρόσβαση.
       await db.execute(sql`delete from users where email = 'viewer@example.com'`);
       await request(server()).get('/api/v1/rules').set(viewer).expect(401);
+    });
+
+    it('an admin can change another user\'s role, but the last admin cannot be demoted', async () => {
+      const created = await request(server()).post('/api/v1/users').set(auth())
+        .send({ email: 'role-change@example.com', password: 'role-pass-1', role: 'viewer' }).expect(201);
+      const id = created.body.id;
+
+      const promoted = await request(server()).patch(`/api/v1/users/${id}`).set(auth()).send({ role: 'admin' }).expect(200);
+      expect(promoted.body).toMatchObject({ id, email: 'role-change@example.com', role: 'admin' });
+      expect(JSON.stringify(promoted.body)).not.toMatch(/passwordHash|password_hash/);
+
+      await request(server()).patch(`/api/v1/users/${id}`).set(auth()).send({ role: 'superuser' }).expect(400);
+      await request(server()).patch('/api/v1/users/999999').set(auth()).send({ role: 'editor' }).expect(404);
+
+      // με δυο admins, ο ενας μπορει να υποβιβαστει
+      await request(server()).patch(`/api/v1/users/${id}`).set(auth()).send({ role: 'editor' }).expect(200);
+
+      // τωρα ο admin@example.com ειναι ο μονος admin: δεν μπορει να υποβιβαστει
+      const all = await request(server()).get('/api/v1/users').set(auth()).expect(200);
+      const adminId = all.body.find((u: { email: string }) => u.email === 'admin@example.com').id;
+      const res = await request(server()).patch(`/api/v1/users/${adminId}`).set(auth()).send({ role: 'viewer' }).expect(409);
+      expect(res.body.message).toBe('Cannot demote the last admin');
+
+      // ενας editor δεν μπορει να αλλαξει ρολους (API key αντι για login, για να μη φαει το login rate limit)
+      const key = await request(server()).post('/api/v1/api-keys').set(auth()).send({ name: 'role-editor', role: 'editor' }).expect(201);
+      await request(server()).patch(`/api/v1/users/${id}`).set('X-API-Key', key.body.key).send({ role: 'admin' }).expect(403);
     });
 
     it('production config fails fast: weak JWT_SECRET, missing or wildcard CORS_ORIGIN; Swagger off', async () => {

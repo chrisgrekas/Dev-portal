@@ -5,6 +5,8 @@ import { IsInt, IsOptional, IsString, Max, Min, MaxLength } from 'class-validato
 import { ChangeLogService } from './changelog.service';
 import { MAX } from './limits';
 
+// τα φιλτρα που μπορεις να βαλεις στο GET /changelog
+// ο @Type(() => Number) χρειαζεται γιατι απο το query ολα ερχονται σαν string
 class ChangeLogQuery {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.short) entityType?: string;
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() entityId?: number;
@@ -17,6 +19,7 @@ class ChangeLogQuery {
 export class ChangeLogController {
   constructor(private svc: ChangeLogService) {}
 
+  // GET /api/v1/changelog?entityType=Rule&entityId=5 φερνει το ιστορικο ενος rule
   @Get()
   list(@Query() q: ChangeLogQuery) {
     return this.svc.list(q);

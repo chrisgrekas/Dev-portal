@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { ElkExtendedEdge, ElkNode, ElkPort } from 'elkjs/lib/elk-api';
 import type { WorkflowGraph } from '../api/types';
 import { ErrorState, IconButton, Loading } from './ui';
+
+export type StepPosition = { stepId: number; x: number; y: number };
 
 const MIN_ZOOM = 0.3;
 const MAX_ZOOM = 2;
@@ -13,6 +15,8 @@ const MAX_ZOOM = 2;
  *   - 2+ έξοδοι → ρόμβος απόφασης
  *   - αλλιώς → βήμα (ορθογώνιο)
  * Τη διάταξη την κάνει το ELK (layered, ορθογώνια βέλη), φορτωμένο on demand.
+ * Οι editors μετακινούν βήματα σέρνοντάς τα· οι θέσεις αποθηκεύονται (posX/posY) και
+ * τα βέλη των βημάτων που δεν είναι στη θέση του ELK σχεδιάζονται από εδώ (route()).
  */
 
 type Kind = 'terminal' | 'process' | 'decision';
@@ -24,6 +28,7 @@ interface LaidNode {
   kind: Kind;
   rulesetCount: number;
   notes: string | null;
+  color: string | null;
   x: number;
   y: number;
   w: number;
@@ -53,6 +58,8 @@ const BASE: Record<Kind, { w: number; h: number }> = {
 const LINE_H = 18;
 const LABEL_FONT = '500 13px "Inter Variable", -apple-system, "Segoe UI", sans-serif';
 const NODE_FONT = '500 14.5px "Inter Variable", -apple-system, "Segoe UI", sans-serif';
+const PAD = 32;
+const DRAG_THRESHOLD = 4; // px πριν θεωρηθεί σύρσιμο (αλλιώς είναι κλικ)
 // Ετικέτες rulesets δίπλα στο βήμα
 const TAG_FONT = '500 12px "JetBrains Mono", ui-monospace, "SF Mono", Consolas, monospace';
 const TAG_H = 22;
@@ -97,6 +104,7 @@ function classify(graph: WorkflowGraph) {
   const out = new Map<number, number>();
   const labeledOut = new Set<number>();
   for (const e of graph.edges) {
+    if (e.source === e.target) continue; // μετάβαση στον εαυτό του: δεν αλλάζει αν είναι αρχή/τέλος/απόφαση
     out.set(e.source, (out.get(e.source) ?? 0) + 1);
     inc.set(e.target, (inc.get(e.target) ?? 0) + 1);
     if (e.label?.trim()) labeledOut.add(e.source);
@@ -105,13 +113,34 @@ function classify(graph: WorkflowGraph) {
   for (const n of graph.nodes) {
     const i = inc.get(n.id) ?? 0;
     const o = out.get(n.id) ?? 0;
-    // Απόφαση = 2+ έξοδοι ΜΕ ετικέτες (Yes/No κ.λπ.). Σε ροές καταστάσεων χωρίς ετικέτες μένει ορθογώνιο.
-    kinds.set(n.id, o >= 2 && labeledOut.has(n.id) ? 'decision' : i === 0 || o === 0 ? 'terminal' : 'process');
+    // Αν διάλεξε σχήμα ο χρήστης, αυτό. Αλλιώς:
+    // απόφαση = 2+ έξοδοι ΜΕ ετικέτες (Yes/No κ.λπ.). Σε ροές καταστάσεων χωρίς ετικέτες μένει ορθογώνιο.
+    kinds.set(n.id, n.shape ?? (o >= 2 && labeledOut.has(n.id) ? 'decision' : i === 0 || o === 0 ? 'terminal' : 'process'));
   }
   return kinds;
 }
 
 type Direction = 'RIGHT' | 'DOWN';
+type Side = 'top' | 'right' | 'bottom' | 'left';
+const SIDES: Side[] = ['top', 'right', 'bottom', 'left'];
+
+/** Το μέσο κάθε πλευράς (στον ρόμβο = οι κορυφές του). */
+function sidePoint(n: { x: number; y: number; w: number; h: number }, side: Side): Point {
+  if (side === 'top') return { x: n.x + n.w / 2, y: n.y };
+  if (side === 'bottom') return { x: n.x + n.w / 2, y: n.y + n.h };
+  if (side === 'left') return { x: n.x, y: n.y + n.h / 2 };
+  return { x: n.x + n.w, y: n.y + n.h / 2 };
+}
+
+/** Η τελεία του βήματος που είναι πιο κοντά στο σημείο (για να «κουμπώνει» η γραμμή). */
+function nearestSide(n: { x: number; y: number; w: number; h: number }, from: Point) {
+  let best = sidePoint(n, 'top');
+  for (const s of SIDES) {
+    const p = sidePoint(n, s);
+    if (Math.hypot(p.x - from.x, p.y - from.y) < Math.hypot(best.x - from.x, best.y - from.y)) best = p;
+  }
+  return `${best.x},${best.y}`;
+}
 
 async function computeLayout(graph: WorkflowGraph, direction: Direction): Promise<Layout> {
   const { default: ELK } = await import('elkjs/lib/elk.bundled.js');
@@ -204,10 +233,7 @@ async function computeLayout(graph: WorkflowGraph, direction: Direction): Promis
   });
 
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
-  return {
-    width: result.width ?? 0,
-    height: result.height ?? 0,
-    nodes: (result.children ?? []).map((c) => {
+  const laidNodes: LaidNode[] = (result.children ?? []).map((c) => {
       const id = Number(c.id.slice(1));
       const n = byId.get(id)!;
       const x = c.x ?? 0;
@@ -220,28 +246,135 @@ async function computeLayout(graph: WorkflowGraph, direction: Direction): Promis
         kind: kinds.get(id)!,
         rulesetCount: n.rulesets.length,
         notes: n.description,
+        color: n.color,
         x,
         y,
         w: sizes.get(id)!.w,
         h: sizes.get(id)!.h,
         tags: t && l ? { ...t, x: x + (l.x ?? 0), y: y + (l.y ?? 0) } : undefined,
       };
-    }),
-    edges: (result.edges ?? []).map((e) => {
-      const id = Number(e.id.slice(1));
-      const src = graph.edges.find((x) => x.id === id)!;
-      const s = e.sections?.[0];
-      const points = s ? [s.startPoint, ...(s.bendPoints ?? []), s.endPoint] : [];
-      const l = e.labels?.[0];
-      return {
-        id,
-        source: src.source,
-        target: src.target,
-        points,
-        label: l?.text ? { text: l.text, x: l.x ?? 0, y: l.y ?? 0, w: l.width ?? 0, h: l.height ?? 0 } : undefined,
-      };
-    }),
-  };
+    });
+  const nodeById = new Map(laidNodes.map((n) => [n.id, n]));
+  let minX = 0;
+  const laidEdges: LaidEdge[] = (result.edges ?? []).map((e) => {
+    const id = Number(e.id.slice(1));
+    const src = graph.edges.find((x) => x.id === id)!;
+    const l = e.labels?.[0];
+    let label = l?.text ? { text: l.text, x: l.x ?? 0, y: l.y ?? 0, w: l.width ?? 0, h: l.height ?? 0 } : undefined;
+    if (src.source === src.target) {
+      const n = nodeById.get(src.source)!;
+      if (label) label = { ...label, ...selfLoopLabel(n, label) };
+      const points = selfLoop(n);
+      minX = Math.min(minX, points[1].x - PAD / 2, label ? label.x - PAD / 2 : 0);
+      return { id, source: src.source, target: src.target, points, label };
+    }
+    const s = e.sections?.[0];
+    const points = s ? [s.startPoint, ...(s.bendPoints ?? []), s.endPoint] : [];
+    return { id, source: src.source, target: src.target, points, label };
+  });
+  // αν μια θηλιά βγαίνει αριστερά από τον καμβά, μετακινούμε όλο το διάγραμμα δεξιά
+  const shift = -minX;
+  if (shift > 0) {
+    for (const n of laidNodes) {
+      n.x += shift;
+      if (n.tags) n.tags.x += shift;
+    }
+    for (const e of laidEdges) {
+      e.points = e.points.map((p) => ({ x: p.x + shift, y: p.y }));
+      if (e.label) e.label.x += shift;
+    }
+  }
+  return { width: (result.width ?? 0) + shift, height: result.height ?? 0, nodes: laidNodes, edges: laidEdges };
+}
+
+type Rect = { x: number; y: number; w: number; h: number };
+
+/** Ορθογώνιο βέλος από το ένα βήμα στο άλλο (για βήματα που μετακινήθηκαν με το χέρι). */
+/**
+ * Θηλιά στην αριστερή πλευρά του βήματος (μετάβαση στον εαυτό του).
+ * Τη σχεδιάζουμε πάντα εμείς: η θηλιά του ELK βγαίνει μόλις ~10px έξω και δεν διαβάζεται.
+ */
+const LOOP_OUT = 28;
+function selfLoop(a: Rect): Point[] {
+  const cy = a.y + a.h / 2;
+  const dy = Math.min(14, a.h / 4);
+  const X = a.x - LOOP_OUT;
+  return [{ x: a.x, y: cy - dy }, { x: X, y: cy - dy }, { x: X, y: cy + dy }, { x: a.x, y: cy + dy }];
+}
+function selfLoopLabel(a: Rect, l: { w: number; h: number }) {
+  return { x: a.x - LOOP_OUT - l.w - 4, y: a.y + a.h / 2 - l.h / 2 };
+}
+
+function route(a: Rect, b: Rect, shift: number): Point[] {
+  if (a === b) return selfLoop(a);
+  const GAP = 16;
+  const acx = a.x + a.w / 2, acy = a.y + a.h / 2;
+  const bcx = b.x + b.w / 2, bcy = b.y + b.h / 2;
+  let pts: Point[];
+  if (b.y >= a.y + a.h + GAP || b.y + b.h <= a.y - GAP) {
+    // από πάνω προς τα κάτω (ή ανάποδα): έξοδος κάτω/πάνω, «σκαλοπάτι» στη μέση
+    const down = b.y > a.y;
+    const s = { x: acx + shift, y: down ? a.y + a.h : a.y };
+    const e = { x: bcx + shift, y: down ? b.y : b.y + b.h };
+    const mid = (s.y + e.y) / 2;
+    pts = [s, { x: s.x, y: mid }, { x: e.x, y: mid }, e];
+  } else if (b.x >= a.x + a.w + GAP || b.x + b.w <= a.x - GAP) {
+    const right = b.x > a.x;
+    const s = { x: right ? a.x + a.w : a.x, y: acy + shift };
+    const e = { x: right ? b.x : b.x + b.w, y: bcy + shift };
+    const mid = (s.x + e.x) / 2;
+    pts = [s, { x: mid, y: s.y }, { x: mid, y: e.y }, e];
+  } else {
+    // επικαλύπτονται: γύρω από τα δεξιά
+    const X = Math.max(a.x + a.w, b.x + b.w) + 28 + Math.abs(shift);
+    const s = { x: a.x + a.w, y: acy + shift };
+    const e = { x: b.x + b.w, y: bcy + shift };
+    pts = [s, { x: X, y: s.y }, { x: X, y: e.y }, e];
+  }
+  // χωρίς μηδενικά τμήματα (αλλιώς το roundedPath διαιρεί με 0)
+  return pts.filter((p, i) => i === 0 || Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y) > 0.5);
+}
+
+/** Εφαρμόζει τις θέσεις (αποθηκευμένες ή του συρσίματος) πάνω στη διάταξη του ELK. */
+function applyPositions(base: Layout, pos: Map<number, Point>): Layout {
+  if (!pos.size) return base;
+  const nodes = base.nodes.map((n) => {
+    const p = pos.get(n.id);
+    if (!p || (p.x === n.x && p.y === n.y)) return n;
+    const dx = p.x - n.x, dy = p.y - n.y;
+    return { ...n, x: p.x, y: p.y, tags: n.tags && { ...n.tags, x: n.tags.x + dx, y: n.tags.y + dy } };
+  });
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const moved = new Set(nodes.filter((n, i) => n !== base.nodes[i]).map((n) => n.id));
+  const pairs = new Set(base.edges.map((e) => `${e.source}>${e.target}`));
+  const edges = base.edges.map((e) => {
+    if (!moved.has(e.source) && !moved.has(e.target)) return e;
+    // αν υπάρχει και η αντίθετη μετάβαση, τις ξεχωρίζουμε λίγο για να μη πέφτουν η μία πάνω στην άλλη
+    const shift = pairs.has(`${e.target}>${e.source}`) ? (e.source < e.target ? -10 : 10) : 0;
+    const points = route(byId.get(e.source)!, byId.get(e.target)!, shift);
+    let label = e.label;
+    if (label && e.source === e.target) {
+      label = { ...label, ...selfLoopLabel(byId.get(e.source)!, label) };
+    } else if (label) {
+      // στη μέση του μεγαλύτερου τμήματος
+      const seg = (i: number) => Math.hypot(points[i + 1].x - points[i].x, points[i + 1].y - points[i].y);
+      let best = 0;
+      for (let i = 1; i < points.length - 1; i++) if (seg(i) > seg(best)) best = i;
+      const m = { x: (points[best].x + points[best + 1].x) / 2, y: (points[best].y + points[best + 1].y) / 2 };
+      label = { ...label, x: m.x - label.w / 2, y: m.y - label.h / 2 };
+    }
+    return { ...e, points, label };
+  });
+  let width = base.width, height = base.height;
+  for (const n of nodes) {
+    width = Math.max(width, n.x + n.w + PAD, n.tags ? n.tags.x + n.tags.w + PAD : 0);
+    height = Math.max(height, n.y + n.h + PAD, n.tags ? n.tags.y + n.tags.h + PAD : 0);
+  }
+  for (const e of edges) for (const p of e.points) {
+    width = Math.max(width, p.x + PAD);
+    height = Math.max(height, p.y + PAD);
+  }
+  return { width, height, nodes, edges };
 }
 
 /** Polyline με στρογγυλεμένες γωνίες. */
@@ -265,12 +398,33 @@ export function WorkflowDiagram({
   graph,
   selectedId,
   onSelect,
+  onMove,
+  onResetLayout,
+  onNodeMenu,
+  onConnect,
 }: {
   graph: WorkflowGraph;
   selectedId: number | null;
   onSelect: (id: number | null) => void;
+  /** Αν δοθεί, τα βήματα σέρνονται με το ποντίκι· παίρνει τις θέσεις ΟΛΩΝ των βημάτων. */
+  onMove?: (positions: StepPosition[]) => void;
+  /** Αν δοθεί (και υπάρχουν αποθηκευμένες θέσεις), εμφανίζεται «Αυτόματη διάταξη». */
+  onResetLayout?: () => void;
+  /** Δεξί κλικ σε βήμα (θέση του ποντικιού στην οθόνη). */
+  onNodeMenu?: (id: number, at: { x: number; y: number }) => void;
+  /** Αν δοθεί, κάθε βήμα έχει τελείες στις πλευρές του: σέρνεις από αυτές σε άλλο βήμα για νέα μετάβαση. */
+  onConnect?: (fromStepId: number, toStepId: number) => void;
 }) {
   const [layouts, setLayouts] = useState<Record<Direction, Layout> | null>(null);
+  // θέσεις που αφήσαμε με το ποντίκι και δεν έχουν έρθει ακόμα πίσω από τον server
+  const [local, setLocal] = useState<Map<number, Point>>(new Map());
+  const [drag, setDrag] = useState<null | {
+    id: number; pointer: Point; origin: Point; at: Point; moved: boolean; scale: number;
+  }>(null);
+  const justDragged = useRef(false);
+  // νέα μετάβαση: από ποιο βήμα/πλευρά, πού είναι το ποντίκι (συντεταγμένες καμβά), πάνω από ποιο βήμα
+  const [link, setLink] = useState<null | { from: number; start: Point; at: Point; over: number | null; left: boolean }>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<unknown>(null);
   const [zoom, setZoom] = useState<number | null>(null); // null = προσαρμογή στο πλάτος
   const [available, setAvailable] = useState(0);
@@ -297,12 +451,24 @@ export function WorkflowDiagram({
     };
   }, [graph]);
 
+  // νέα δεδομένα από τον server -> οι τοπικές θέσεις δεν χρειάζονται πια
+  useEffect(() => setLocal(new Map()), [graph]);
+
   const fitOf = (l: Layout) => (available ? Math.min(1, available / l.width) : 1);
-  const layout = layouts
+  const baseLayout = layouts
     ? fitOf(layouts.RIGHT) >= 0.6 || fitOf(layouts.RIGHT) >= fitOf(layouts.DOWN)
       ? layouts.RIGHT
       : layouts.DOWN
     : null;
+  const saved = graph.nodes.some((n) => n.x !== null && n.y !== null);
+  const layout = useMemo(() => {
+    if (!baseLayout) return null;
+    const pos = new Map<number, Point>();
+    for (const n of graph.nodes) if (n.x !== null && n.y !== null) pos.set(n.id, { x: n.x, y: n.y });
+    for (const [id, p] of local) pos.set(id, p);
+    if (drag?.moved) pos.set(drag.id, drag.at);
+    return applyPositions(baseLayout, pos);
+  }, [baseLayout, graph.nodes, local, drag]);
 
   const connected = useMemo(() => {
     if (selectedId === null || !layout) return null;
@@ -320,14 +486,83 @@ export function WorkflowDiagram({
     );
 
   const fit = Math.max(MIN_ZOOM, fitOf(layout));
-  const scale = zoom ?? fit;
+  // όσο σέρνεται ένα βήμα το zoom μένει σταθερό (αλλιώς το «fit» αλλάζει καθώς μεγαλώνει ο καμβάς)
+  const scale = drag?.scale ?? zoom ?? fit;
+  const draggable = !!onMove;
+
+  const onPointerDown = (ev: ReactPointerEvent<HTMLButtonElement>, n: LaidNode) => {
+    if (!draggable || ev.button !== 0) return;
+    justDragged.current = false;
+    ev.currentTarget.setPointerCapture(ev.pointerId);
+    setDrag({ id: n.id, pointer: { x: ev.clientX, y: ev.clientY }, origin: { x: n.x, y: n.y }, at: { x: n.x, y: n.y }, moved: false, scale });
+  };
+  const onPointerMove = (ev: ReactPointerEvent<HTMLButtonElement>) => {
+    if (!drag) return;
+    const dx = ev.clientX - drag.pointer.x;
+    const dy = ev.clientY - drag.pointer.y;
+    if (!drag.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+    const at = { x: Math.max(0, Math.round(drag.origin.x + dx / drag.scale)), y: Math.max(0, Math.round(drag.origin.y + dy / drag.scale)) };
+    setDrag({ ...drag, at, moved: true });
+  };
+  const onPointerUp = () => {
+    if (!drag) return;
+    if (drag.moved) {
+      justDragged.current = true; // το click που ακολουθεί δεν είναι επιλογή
+      // όλες οι θέσεις, ώστε η διάταξη να μένει ίδια ό,τι κι αν αλλάξει (πλάτος οθόνης, κατεύθυνση)
+      const positions = layout.nodes.map((n) => ({ stepId: n.id, x: Math.round(n.x), y: Math.round(n.y) }));
+      setLocal(new Map(positions.map((p) => [p.stepId, { x: p.x, y: p.y }])));
+      if (zoom === null) setZoom(drag.scale); // να μη «πηδήξει» το zoom μόλις αφήσεις
+      onMove!(positions);
+    }
+    setDrag(null);
+  };
+  // ---------- νέα μετάβαση με σύρσιμο από τις τελείες ----------
+  const toStage = (clientX: number, clientY: number): Point => {
+    const r = stageRef.current!.getBoundingClientRect();
+    return { x: (clientX - r.left) / scale, y: (clientY - r.top) / scale };
+  };
+  // ποιο βήμα είναι κάτω από το ποντίκι (με pointer capture δεν έρχονται hover events στα άλλα)
+  const stepAt = (clientX: number, clientY: number) => {
+    const el = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>('[data-step-id]');
+    return el ? Number(el.dataset.stepId) : null;
+  };
+  const existing = new Set(graph.edges.map((e) => `${e.source}>${e.target}`));
+  // στον εαυτό του μόνο αν το ποντίκι βγήκε από το βήμα και ξαναμπήκε (αλλιώς ένα σκέτο κλικ σε τελεία θα έφτιαχνε θηλιά)
+  const canLink = (from: number, to: number | null, left = link?.left ?? false) =>
+    to !== null && (to !== from || left) && !existing.has(`${from}>${to}`);
+
+  const onHandleDown = (ev: ReactPointerEvent<HTMLSpanElement>, n: LaidNode, side: Side) => {
+    if (ev.button !== 0) return;
+    ev.stopPropagation(); // όχι μετακίνηση του βήματος
+    ev.preventDefault();
+    ev.currentTarget.setPointerCapture(ev.pointerId);
+    setLink({ from: n.id, start: sidePoint(n, side), at: toStage(ev.clientX, ev.clientY), over: n.id, left: false });
+  };
+  const onHandleMove = (ev: ReactPointerEvent<HTMLSpanElement>) => {
+    if (!link) return;
+    ev.stopPropagation();
+    const over = stepAt(ev.clientX, ev.clientY);
+    setLink({ ...link, at: toStage(ev.clientX, ev.clientY), over, left: link.left || over !== link.from });
+  };
+  const onHandleUp = (ev: ReactPointerEvent<HTMLSpanElement>) => {
+    if (!link) return;
+    ev.stopPropagation();
+    justDragged.current = true; // να μην ανοίξει το panel με το click που ακολουθεί
+    const to = stepAt(ev.clientX, ev.clientY);
+    if (canLink(link.from, to)) onConnect!(link.from, to!);
+    setLink(null);
+  };
+  const linkTarget = link && canLink(link.from, link.over) ? link.over : null;
+  // πάνω σε άλλο βήμα η γραμμή κουμπώνει στην κοντινότερη τελεία· στο ίδιο βήμα ακολουθεί το ποντίκι
+  const linkEnd = link && linkTarget !== null && linkTarget !== link.from ? layout.nodes.find((n) => n.id === linkTarget) : null;
+
   const step = (d: 1 | -1) => setZoom(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round((scale + d * 0.1) * 10) / 10)));
 
   return (
     <div className="wf-diagram" ref={wrapRef}>
       <div className="wf-canvas" onClick={() => onSelect(null)}>
       <div className="wf-sizer" style={{ width: layout.width * scale, height: layout.height * scale }}>
-      <div className="wf-stage" style={{ width: layout.width, height: layout.height, transform: `scale(${scale})` }}>
+      <div ref={stageRef} className={`wf-stage${link ? ' linking' : ''}`} style={{ width: layout.width, height: layout.height, transform: `scale(${scale})` }}>
         <svg className="wf-edges" width={layout.width} height={layout.height} aria-hidden="true">
           <defs>
             <marker id="wf-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto">
@@ -348,6 +583,13 @@ export function WorkflowDiagram({
               />
             );
           })}
+          {link && (
+            <path
+              className="wf-edge wf-edge-draft"
+              d={`M${link.start.x},${link.start.y} L${linkEnd ? nearestSide(linkEnd, link.start) : `${link.at.x},${link.at.y}`}`}
+              markerEnd="url(#wf-arrow)"
+            />
+          )}
         </svg>
 
         {layout.edges.map(
@@ -369,12 +611,34 @@ export function WorkflowDiagram({
             <button
               key={n.id}
               type="button"
-              className={`wf-node wf-${n.kind}${n.rulesetCount ? ' has-rules' : ''}${selected ? ' selected' : ''}`}
+              className={`wf-node wf-${n.kind}${n.rulesetCount ? ' has-rules' : ''}${selected ? ' selected' : ''}${
+                draggable ? ' draggable' : ''
+              }${drag?.moved && drag.id === n.id ? ' dragging' : ''}${n.color ? ` wf-color-${n.color}` : ''}${
+                linkTarget === n.id ? ' link-target' : ''
+              }${link?.from === n.id ? ' link-source' : ''}`}
+              data-step-id={n.id}
               style={{ left: n.x, top: n.y, width: n.w, height: n.h }}
               title={n.notes ?? undefined}
               aria-pressed={selected}
+              onPointerDown={(ev) => onPointerDown(ev, n)}
+              onPointerMove={onPointerMove}
+              onPointerUp={onPointerUp}
+              onPointerCancel={() => setDrag(null)}
+              onContextMenu={
+                onNodeMenu &&
+                ((ev) => {
+                  ev.preventDefault();
+                  ev.stopPropagation();
+                  setDrag(null);
+                  onNodeMenu(n.id, { x: ev.clientX, y: ev.clientY });
+                })
+              }
               onClick={(ev) => {
                 ev.stopPropagation();
+                if (justDragged.current) {
+                  justDragged.current = false;
+                  return;
+                }
                 onSelect(selected ? null : n.id);
               }}
             >
@@ -384,6 +648,18 @@ export function WorkflowDiagram({
                 </svg>
               )}
               {n.notes && <span className="wf-node-note" aria-label="Έχει σημειώσεις" />}
+              {onConnect &&
+                SIDES.map((side) => (
+                  <span
+                    key={side}
+                    className={`wf-handle wf-handle-${side}`}
+                    title="Σύρε σε άλλο βήμα για νέα μετάβαση"
+                    onPointerDown={(ev) => onHandleDown(ev, n, side)}
+                    onPointerMove={onHandleMove}
+                    onPointerUp={onHandleUp}
+                    onPointerCancel={() => setLink(null)}
+                  />
+                ))}
               <span className="wf-node-text">
                 <span className="wf-node-name">{n.name}</span>
               </span>
@@ -422,6 +698,20 @@ export function WorkflowDiagram({
           {Math.round(scale * 100)}%
         </button>
         <IconButton icon="plus" label="Μεγέθυνση" disabled={scale >= MAX_ZOOM} onClick={() => step(1)} />
+        {onResetLayout && (saved || local.size > 0) && (
+          <button
+            type="button"
+            className="wf-zoom-value wf-reset-layout"
+            title="Τα βήματα επιστρέφουν στην αυτόματη διάταξη"
+            onClick={() => {
+              setLocal(new Map());
+              setZoom(null);
+              onResetLayout();
+            }}
+          >
+            Αυτόματη διάταξη
+          </button>
+        )}
       </div>
     </div>
   );

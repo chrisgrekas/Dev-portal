@@ -1,16 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import type { WorkflowDetail as WorkflowDetailT, WorkflowGraph } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { useCustomerContext } from '../../lib/customer';
 import { Chip } from '../../components/Pickers';
 import { Badge, Button, Empty, ErrorState, Icon, IconButton, Loading, PageHeader, Resource, Section, Segmented } from '../../components/ui';
-import { WorkflowDiagram } from '../../components/WorkflowDiagram';
+import { WorkflowDiagram, type StepPosition } from '../../components/WorkflowDiagram';
 import { useIdParam, useTitle } from '../../lib/hooks';
 import NotFound from '../NotFound';
-import { StepSheet, TransitionSheet, WorkflowSheet } from './WorkflowSheets';
+import { DeleteStepSheet, StepSheet, TransitionSheet, WorkflowSheet } from './WorkflowSheets';
 import { RulesetSheet } from '../rulesets/RulesetSheet';
 
 type GraphNode = WorkflowGraph['nodes'][number];
@@ -42,11 +42,14 @@ function WorkflowPage({ id }: { id: number }) {
     );
 
   const wf = wfQuery.data;
+  // Workflow αιτήματος πελάτη: πίσω στα Αιτήματα του πελάτη (δεν υπάρχει στα Workflows).
+  const requestLink = wf.request ? `/customers/${wf.request.customer.customerNumber}?tab=requests` : null;
+  const back = wf.request ? { to: requestLink!, label: `${wf.request.customer.name} · Αιτήματα` } : ctx.back;
 
   return (
     <>
       <PageHeader
-        back={ctx.back}
+        back={back}
         title={wf.name}
         subtitle={wf.description}
         actions={
@@ -70,10 +73,20 @@ function WorkflowPage({ id }: { id: number }) {
           <dt>Περιβάλλον</dt>
           <dd>{wf.environment ? <Chip>{wf.environment.name}</Chip> : '—'}</dd>
         </div>
-        <div>
-          <dt>Πελάτες</dt>
-          <dd>{wf.customers.length ? wf.customers.map((c) => <Chip key={c.id}>{c.name}</Chip>) : '—'}</dd>
-        </div>
+        {wf.request ? (
+          <div>
+            <dt>Αίτημα πελάτη</dt>
+            <dd>
+              <Link to={requestLink!}>{wf.request.title}</Link>
+              <span className="meta-muted"> · {wf.request.customer.name}</span>
+            </dd>
+          </div>
+        ) : (
+          <div>
+            <dt>Πελάτες</dt>
+            <dd>{wf.customers.length ? wf.customers.map((c) => <Chip key={c.id}>{c.name}</Chip>) : '—'}</dd>
+          </div>
+        )}
         <div>
           <dt>Βήματα</dt>
           <dd>{wf.steps.length}</dd>
@@ -130,12 +143,70 @@ function WorkflowPage({ id }: { id: number }) {
 
 // ---------- Διάγραμμα + λεπτομέρειες επιλεγμένου βήματος ----------
 function DiagramView({ graph }: { graph: WorkflowGraph }) {
+  const { canEdit } = useAuth();
+  const qc = useQueryClient();
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const selected = graph.nodes.find((n) => n.id === selectedId) ?? null;
+  const key = ['workflow', graph.workflow.id, 'graph'];
+  // δεξί κλικ σε βήμα -> μενού· από εκεί επεξεργασία / διαγραφή
+  const [menu, setMenu] = useState<null | { id: number; x: number; y: number }>(null);
+  const [action, setAction] = useState<null | { kind: 'edit' | 'delete'; id: number }>(null);
+  const actionNode = action ? graph.nodes.find((n) => n.id === action.id) ?? null : null;
+
+  // θέσεις βημάτων: μόνο εμφάνιση (χωρίς αιτιολογία / ιστορικό)
+  const layout = useMutation({
+    mutationFn: (positions: StepPosition[] | null) =>
+      positions
+        ? api<WorkflowGraph>(`/workflows/${graph.workflow.id}/layout`, { method: 'PUT', body: { positions } })
+        : api<WorkflowGraph>(`/workflows/${graph.workflow.id}/layout`, { method: 'DELETE' }),
+    onSuccess: (g) => qc.setQueryData(key, g),
+    onError: () => qc.invalidateQueries({ queryKey: key }), // πίσω στις θέσεις του server
+  });
+
+  // νέα μετάβαση από τις τελείες του διαγράμματος (χωρίς ετικέτα)
+  const connect = useMutation({
+    mutationFn: (body: { fromStepId: number; toStepId: number }) =>
+      api(`/workflows/${graph.workflow.id}/transitions`, { method: 'POST', body }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['workflow', graph.workflow.id] });
+      qc.invalidateQueries({ queryKey: ['changelog'] });
+    },
+  });
 
   return (
     <>
-      <WorkflowDiagram graph={graph} selectedId={selected?.id ?? null} onSelect={setSelectedId} />
+      <WorkflowDiagram
+        graph={graph}
+        selectedId={selected?.id ?? null}
+        onSelect={setSelectedId}
+        onMove={canEdit ? (p) => layout.mutate(p) : undefined}
+        onResetLayout={canEdit ? () => layout.mutate(null) : undefined}
+        onNodeMenu={canEdit ? (id, at) => setMenu({ id, ...at }) : undefined}
+        onConnect={canEdit ? (fromStepId, toStepId) => connect.mutate({ fromStepId, toStepId }) : undefined}
+      />
+      {menu && (
+        <StepMenu
+          at={menu}
+          onClose={() => setMenu(null)}
+          items={[
+            { label: 'Rules του βήματος', onClick: () => setSelectedId(menu.id) },
+            { label: 'Επεξεργασία', icon: 'edit', onClick: () => setAction({ kind: 'edit', id: menu.id }) },
+            { label: 'Διαγραφή', icon: 'trash', danger: true, onClick: () => setAction({ kind: 'delete', id: menu.id }) },
+          ]}
+        />
+      )}
+      {action?.kind === 'edit' && actionNode && (
+        <StepSheet workflowId={graph.workflow.id} steps={graph.nodes} step={actionNode} onClose={() => setAction(null)} />
+      )}
+      {action?.kind === 'delete' && actionNode && (
+        <DeleteStepSheet
+          workflowId={graph.workflow.id}
+          step={{ id: actionNode.id, name: actionNode.name, rulesetCount: actionNode.rulesets.length }}
+          transitions={graph.edges.filter((e) => e.source === actionNode.id || e.target === actionNode.id).length}
+          onClose={() => setAction(null)}
+          onDeleted={() => setSelectedId((s) => (s === actionNode.id ? null : s))}
+        />
+      )}
       <div className="wf-legend">
         <span>
           <i className="wf-key wf-key-terminal" /> Αρχή / τέλος
@@ -146,7 +217,15 @@ function DiagramView({ graph }: { graph: WorkflowGraph }) {
         <span>
           <i className="wf-key wf-key-decision" /> Απόφαση
         </span>
-        <span className="wf-legend-hint">Πάτα ένα βήμα για να δεις τα rules του</span>
+        <span className="wf-legend-hint">
+          {layout.isError
+            ? 'Η νέα θέση δεν αποθηκεύτηκε'
+            : connect.isError
+              ? 'Η μετάβαση δεν δημιουργήθηκε'
+              : canEdit
+              ? 'Κλικ: rules · σύρε το βήμα για μετακίνηση · σύρε από μια τελεία σε άλλο βήμα για μετάβαση · δεξί κλικ: επεξεργασία / διαγραφή'
+              : 'Πάτα ένα βήμα για να δεις τα rules του'}
+        </span>
       </div>
       {selected && <StepPanel node={selected} graph={graph} onClose={() => setSelectedId(null)} />}
     </>
@@ -275,5 +354,60 @@ function Flow({ graph }: { graph: WorkflowGraph }) {
         </li>
       )}
     </ol>
+  );
+}
+
+// ---------- Μενού δεξιού κλικ σε βήμα ----------
+type MenuItem = { label: string; icon?: 'edit' | 'trash'; danger?: boolean; onClick: () => void };
+
+function StepMenu({ at, items, onClose }: { at: { x: number; y: number }; items: MenuItem[]; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState(at);
+
+  useEffect(() => {
+    // μέσα στην οθόνη, ακόμα κι αν το δεξί κλικ έγινε κοντά στην άκρη
+    const el = ref.current;
+    if (el) {
+      const r = el.getBoundingClientRect();
+      setPos({ x: Math.min(at.x, window.innerWidth - r.width - 8), y: Math.min(at.y, window.innerHeight - r.height - 8) });
+      el.querySelector<HTMLButtonElement>('button')?.focus();
+    }
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent && e.key !== 'Escape') return;
+      if (e.type === 'pointerdown' && ref.current?.contains(e.target as Node)) return;
+      onClose();
+    };
+    window.addEventListener('pointerdown', close, true);
+    window.addEventListener('keydown', close);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    window.addEventListener('blur', close);
+    return () => {
+      window.removeEventListener('pointerdown', close, true);
+      window.removeEventListener('keydown', close);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('blur', close);
+    };
+  }, [at, onClose]);
+
+  return (
+    <div ref={ref} className="context-menu" role="menu" style={{ left: pos.x, top: pos.y }} onContextMenu={(e) => e.preventDefault()}>
+      {items.map((it) => (
+        <button
+          key={it.label}
+          type="button"
+          role="menuitem"
+          className={`context-menu-item${it.danger ? ' danger' : ''}`}
+          onClick={() => {
+            onClose();
+            it.onClick();
+          }}
+        >
+          {it.icon ? <Icon name={it.icon} size={14} /> : <span className="context-menu-gap" />}
+          {it.label}
+        </button>
+      ))}
+    </div>
   );
 }

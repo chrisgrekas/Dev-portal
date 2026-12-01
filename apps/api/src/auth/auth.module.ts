@@ -8,10 +8,12 @@ import { assertSecureConfig, throttleLimit } from '../common/security';
 
 @Module({
   imports: [
+    // global: true για να μπορει να παρει το JwtService και το AuthGuard χωρις να κανει import το module
     JwtModule.registerAsync({
       global: true,
       useFactory: () => {
         assertSecureConfig(); // σε production: ποτέ το dev fallback
+        // το dev-only-secret ειναι ΜΟΝΟ για τοπικα, σε production το assertSecureConfig σκαει πριν φτασει εδω
         return { secret: process.env.JWT_SECRET || 'dev-only-secret', signOptions: { expiresIn: '12h' } };
       },
     }),
@@ -21,6 +23,7 @@ import { assertSecureConfig, throttleLimit } from '../common/security';
   controllers: [AuthController],
   // Σειρά: πρώτα rate limit, μετά αυθεντικοποίηση.
   providers: [
+    // APP_GUARD = τρεχει σε ΟΛΑ τα endpoints ολης της εφαρμογης, δεν χρειαζεται να το βαζεις σε καθε controller
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: AuthGuard },
   ],

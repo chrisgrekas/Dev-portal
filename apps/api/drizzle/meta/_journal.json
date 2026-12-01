@@ -64,6 +64,34 @@
       "when": 1795607416667,
       "tag": "0008_ruleset_customers_trigger",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795975430287,
+      "tag": "0009_customer_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796043013443,
+      "tag": "0010_customer_request_status",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796047850843,
+      "tag": "0011_workflow_step_positions",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796048411368,
+      "tag": "0012_workflow_step_look",
+      "breakpoints": true
     }
   ]
 }

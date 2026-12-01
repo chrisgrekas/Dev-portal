@@ -1,4 +1,12 @@
 // Κοινά για την προβολή ιστορικού αλλαγών.
+import { REQUEST_STATUSES, type RequestStatus } from '../api/types';
+
+/** «status todo done» (αλλαγή κατάστασης αιτήματος) -> { from, to } */
+export function parseStatusAction(action: string): { from: RequestStatus; to: RequestStatus } | null {
+  const m = /^status (\w+) (\w+)$/.exec(action);
+  const known = (s: string): s is RequestStatus => REQUEST_STATUSES.some((x) => x.value === s);
+  return m && known(m[1]) && known(m[2]) ? { from: m[1], to: m[2] } : null;
+}
 
 export const ENTITY_LABEL: Record<string, string> = {
   Customer: 'Πελάτης',
@@ -7,6 +15,7 @@ export const ENTITY_LABEL: Record<string, string> = {
   Ruleset: 'Ruleset',
   WikiArticle: 'Άρθρο wiki',
   WikiField: 'Πεδίο wiki',
+  CustomerRequest: 'Αίτημα πελάτη',
 };
 
 export const ENTITY_ROUTE: Record<string, string> = {
@@ -19,11 +28,12 @@ export const ENTITY_ROUTE: Record<string, string> = {
 export function describeAction(action: string) {
   if (action === 'create') return 'Δημιουργία';
   if (action === 'update') return 'Αλλαγή στοιχείων';
-  if (action.startsWith('delete')) return `Διαγραφή${action.slice(6)}`;
+  if (parseStatusAction(action)) return 'Αλλαγή status';
+  if (action.startsWith('delete') && !action.startsWith('delete step ')) return `Διαγραφή${action.slice(6)}`;
   const v = /^version (\d+)$/.exec(action);
   if (v) return `Νέα έκδοση v${v[1]}`;
-  const step = /^(add|update) step "(.*)"$/.exec(action);
-  if (step) return `${step[1] === 'add' ? 'Νέο βήμα' : 'Αλλαγή βήματος'} «${step[2]}»`;
+  const step = /^(add|update|delete) step "(.*)"$/.exec(action);
+  if (step) return `${{ add: 'Νέο βήμα', update: 'Αλλαγή βήματος', delete: 'Διαγραφή βήματος' }[step[1]]} «${step[2]}»`;
   if (action.startsWith('add transition')) return 'Νέα μετάβαση';
   return action;
 }

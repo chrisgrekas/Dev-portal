@@ -6,9 +6,12 @@ import {
   pgTable, pgEnum, serial, integer, text, timestamp, jsonb, primaryKey, uniqueIndex, index, check,
 } from 'drizzle-orm/pg-core';
 
+// τα enums γινονται κανονικοι τυποι μεσα στο postgres, δεν μπορεις να βαλεις αλλη τιμη
 export const sourceEnum = pgEnum('source', ['manual', 'sync']);
 export const roleEnum = pgEnum('role', ['admin', 'editor', 'viewer']);
 
+// βοηθητικες συναρτησεις για να μην γραφουμε τα ιδια timestamps σε καθε πινακα
+// το $onUpdate βαζει αυτοματα την τωρινη ωρα σε καθε update (το κανει το drizzle, οχι η βαση)
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
 const updatedAt = () =>
   timestamp('updated_at', { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date());
@@ -16,18 +19,40 @@ const updatedAt = () =>
 // ---------- Βασικές οντότητες ----------
 // Ο αριθμός πελάτη είναι ακριβώς 7 ψηφία — το επιβάλλει και η βάση.
 export const CUSTOMER_NUMBER_RE = /^\d{7}$/;
+// ο πινακας με τους πελατες. το id ειναι εσωτερικο, ο χρηστης βλεπει μονο το customerNumber
 export const customers = pgTable('customers', {
   id: serial('id').primaryKey(),
   customerNumber: text('customer_number').notNull().unique(),
   name: text('name').notNull(),
   gitUrl: text('git_url'), // repository του πελάτη (προαιρετικό)
   createdAt: createdAt(),
+// αυτο το check ειναι μεσα στην βαση, οποτε ακομα και με SQL απο εξω δεν μπορεις να βαλεις λαθος νουμερο
 }, (t) => [check('customer_number_7_digits', sql`${t.customerNumber} ~ '^[0-9]{7}$'`)]);
 
+// π.χ. Production, Test, Dev
 export const environments = pgTable('environments', {
   id: serial('id').primaryKey(),
   name: text('name').notNull().unique(),
 });
+
+// ---------- Αιτήματα πελάτη ----------
+// Πού βρίσκεται το αίτημα. Η σειρά εδώ είναι και η σειρά στο UI.
+export const REQUEST_STATUSES = ['todo', 'in_progress', 'on_hold', 'done'] as const;
+export type RequestStatus = (typeof REQUEST_STATUSES)[number];
+export const requestStatusEnum = pgEnum('request_status', REQUEST_STATUSES);
+export const customerRequests = pgTable('customer_requests', {
+  id: serial('id').primaryKey(),
+  // onDelete cascade = αν σβησεις τον πελατη σβηνονται και τα αιτηματα του
+  customerId: integer('customer_id').notNull().references(() => customers.id, { onDelete: 'cascade' }),
+  title: text('title').notNull(),
+  body: text('body').notNull().default(''),
+  status: requestStatusEnum('status').notNull().default('todo'),
+  // Ποιος το έγραψε — μπαίνει αυτόματα από τη συνεδρία (email ή apikey:όνομα), ποτέ από τον client.
+  author: text('author').notNull(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+// το index ειναι για να βρισκει γρηγορα τα αιτηματα ενος πελατη
+}, (t) => [index('customer_requests_customer_idx').on(t.customerId)]);
 
 // ---------- Workflows ----------
 export const workflows = pgTable('workflows', {
@@ -37,33 +62,55 @@ export const workflows = pgTable('workflows', {
   // Πότε ενεργοποιείται (π.χ. «Φάκελος χωρίς deeplink»). Ένας πελάτης μπορεί να έχει πολλά workflows.
   trigger: text('trigger'),
   environmentId: integer('environment_id').references(() => environments.id),
+  // εξτρα πληροφοριες σε json, δεν τις χρησιμοποιουμε ακομα αλλα τις κρατησαμε για το μελλον
   extra: jsonb('extra'),
+  // Workflow που φτιάχτηκε μέσα από αίτημα πελάτη: ζει μόνο στο αίτημα και ΔΕΝ εμφανίζεται στα
+  // Workflows / «Όλα». Σβήνεται μαζί με το αίτημα.
+  // το unique σημαινει οτι ενα αιτημα εχει το πολυ ενα workflow
+  requestId: integer('request_id').unique().references(() => customerRequests.id, { onDelete: 'cascade' }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
 
+// ενδιαμεσος πινακας (many-to-many) γιατι ενα workflow μπορει να ειναι σε πολους πελατες και αναποδα
 export const workflowCustomers = pgTable('workflow_customers', {
   workflowId: integer('workflow_id').notNull().references(() => workflows.id, { onDelete: 'cascade' }),
   customerId: integer('customer_id').notNull().references(() => customers.id, { onDelete: 'cascade' }),
 }, (t) => [primaryKey({ columns: [t.workflowId, t.customerId] })]);
 
+// Εμφάνιση βήματος στο διάγραμμα. null = αυτόματα (σχήμα από τις μεταβάσεις, χρώμα το μπλε)
+export const STEP_SHAPES = ['terminal', 'process', 'decision'] as const;
+export const STEP_COLORS = ['blue', 'green', 'orange', 'red', 'purple', 'gray'] as const;
+export const stepShapeEnum = pgEnum('step_shape', STEP_SHAPES);
+export const stepColorEnum = pgEnum('step_color', STEP_COLORS);
+
+// τα βηματα του workflow, π.χ. 'Νεος φακελος', 'Εκτιμηση' κτλ
 export const workflowSteps = pgTable('workflow_steps', {
   id: serial('id').primaryKey(),
   workflowId: integer('workflow_id').notNull().references(() => workflows.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
+  // η σειρα που φαινονται, μικροτερο = πιο πανω
   order: integer('order').notNull().default(0),
   // Σημειώσεις: πώς αλλάζει η κατάσταση, ποιο web service καλείται κ.λπ.
   description: text('description'),
+  // Θέση στο διάγραμμα, αν τη μετακίνησε κάποιος με το ποντίκι (null = αυτόματη διάταξη)
+  posX: integer('pos_x'),
+  posY: integer('pos_y'),
+  shape: stepShapeEnum('shape'),
+  color: stepColorEnum('color'),
 });
 
+// τα βελακια του διαγραμματος. απο ποιο βημα πας σε ποιο
 export const workflowTransitions = pgTable('workflow_transitions', {
   id: serial('id').primaryKey(),
   fromStepId: integer('from_step_id').notNull().references(() => workflowSteps.id, { onDelete: 'cascade' }),
   toStepId: integer('to_step_id').notNull().references(() => workflowSteps.id, { onDelete: 'cascade' }),
   label: text('label'),
+// δεν μπορεις να εχεις δυο φορες την ιδια μεταβαση απο Α σε Β
 }, (t) => [uniqueIndex('transition_unique').on(t.fromStepId, t.toStepId)]);
 
 // ---------- Rulesets & Rules ----------
+// ενα ruleset ειναι μια ομαδα απο rules που τρεχουν μαζι
 export const rulesets = pgTable('rulesets', {
   id: serial('id').primaryKey(),
   name: text('name').notNull(),
@@ -86,6 +133,7 @@ export const rulesetSteps = pgTable('ruleset_steps', {
   stepId: integer('step_id').notNull().references(() => workflowSteps.id, { onDelete: 'cascade' }),
 }, (t) => [primaryKey({ columns: [t.rulesetId, t.stepId] })]);
 
+// τα rules (τα ιδια δεν εχουν κωδικα, ο κωδικας ειναι στις εκδοσεις τους στο rule_versions)
 export const rules = pgTable('rules', {
   id: serial('id').primaryKey(),
   name: text('name').notNull(),
@@ -110,6 +158,7 @@ export const ruleEnvironments = pgTable('rule_environments', {
 export const rulesetRules = pgTable('ruleset_rules', {
   rulesetId: integer('ruleset_id').notNull().references(() => rulesets.id, { onDelete: 'cascade' }),
   ruleId: integer('rule_id').notNull().references(() => rules.id, { onDelete: 'cascade' }),
+  // με ποια σειρα τρεχουν τα rules μεσα στο ruleset
   order: integer('order').notNull().default(0),
 }, (t) => [primaryKey({ columns: [t.rulesetId, t.ruleId] })]);
 
@@ -117,6 +166,7 @@ export const rulesetRules = pgTable('ruleset_rules', {
 // Δομημένη ενέργεια μέσα σε μια έκδοση rule (Action Card).
 export const ACTION_LAYOUTS = ['http', 'code', 'rule_ref', 'status', 'text'] as const;
 export type ActionLayout = (typeof ACTION_LAYOUTS)[number];
+// πως μοιαζει καθε ενεργεια μεσα στο json του actions. ανα layout χρησιμοποιουνται αλλα πεδια
 export interface RuleAction {
   id: string; // σταθερό id από τον client — για diff ανά ενέργεια
   typeName: string; // π.χ. «Call Up URL», «Send Email»
@@ -128,8 +178,10 @@ export interface RuleAction {
   statusName?: string; conditionNote?: string; // status
 }
 
+// καθε φορα που αλαζει ο κωδικας ενος rule γραφεται καινουργια γραμμη εδω με version+1
 export const ruleVersions = pgTable('rule_versions', {
   id: serial('id').primaryKey(),
+  // restrict = ΔΕΝ σε αφηνει να σβησεις rule που εχει εκδοσεις, για να μην χαθει το ιστορικο
   ruleId: integer('rule_id').notNull().references(() => rules.id, { onDelete: 'restrict' }),
   version: integer('version').notNull(),
   // Ελεύθερος κώδικας (παλιά rules). Νέες εκδόσεις μπορεί να έχουν μόνο actions → ''.
@@ -140,6 +192,7 @@ export const ruleVersions = pgTable('rule_versions', {
   author: text('author').notNull(),
   source: sourceEnum('source').notNull().default('manual'),
   createdAt: createdAt(),
+// δεν γινεται να υπαρχουν δυο φορες η εκδοση 3 για το ιδιο rule
 }, (t) => [uniqueIndex('rule_version_unique').on(t.ruleId, t.version)]);
 
 // Τύποι ενεργειών: εμπλουτίζονται από τους χρήστες (creatable).
@@ -150,6 +203,7 @@ export const actionTypes = pgTable('action_types', {
   layout: actionLayoutEnum('layout').notNull().default('text'),
   createdAt: createdAt(),
 });
+// αυτοι μπαινουν απο το seed οταν στηνεις την βαση πρωτη φορα
 export const DEFAULT_ACTION_TYPES: { name: string; layout: ActionLayout }[] = [
   { name: 'Call Up URL', layout: 'http' },
   { name: 'Save Template Fields', layout: 'code' },
@@ -158,6 +212,7 @@ export const DEFAULT_ACTION_TYPES: { name: string; layout: ActionLayout }[] = [
 ];
 
 // ---------- Snippets ----------
+// κομματια κωδικα που ξαναχρησιμοποιουμε (π.χ. ενα fetch για το myClaim)
 export const snippets = pgTable('snippets', {
   id: serial('id').primaryKey(),
   title: text('title').notNull(),
@@ -195,6 +250,8 @@ export const wikiArticles = pgTable('wiki_articles', {
 
 // Δομημένος κατάλογος πεδίων myClaim / weDAT.
 export const fieldSystemEnum = pgEnum('field_system', ['myclaim', 'wedat']);
+// ΣΗΜΕΙΩΣΗ: ο καταλογος πεδιων δεν φαινεται πια στο UI (τα πεδια ειναι μεσα στα αρθρα)
+// τον αφησαμε στην βαση για να μην χαθουν δεδομενα
 export const wikiFields = pgTable('wiki_fields', {
   id: serial('id').primaryKey(),
   system: fieldSystemEnum('system').notNull(),
@@ -221,8 +278,10 @@ export const wikiArticleRules = pgTable('wiki_article_rules', {
 }, (t) => [primaryKey({ columns: [t.articleId, t.ruleId] })]);
 
 // ---------- Ιστορικό, χρήστες, API keys ----------
+// εδω γραφεται τα παντα που αλαζουν (ποιος, ποτε, τι, γιατι). ΠΟΤΕ δεν σβηνουμε απο εδω
 export const changeLog = pgTable('change_log', {
   id: serial('id').primaryKey(),
+  // π.χ. 'Rule', 'Workflow', 'CustomerRequest'. ειναι text και οχι enum για να μην χρειαζεται migration καθε φορα
   entityType: text('entity_type').notNull(),
   entityId: integer('entity_id').notNull(),
   action: text('action').notNull(),
@@ -231,6 +290,7 @@ export const changeLog = pgTable('change_log', {
   createdAt: createdAt(),
 }, (t) => [index('change_log_entity').on(t.entityType, t.entityId)]);
 
+// οι χρηστες του portal. ο κωδικας ειναι bcrypt hash, ποτε σκετος
 export const users = pgTable('users', {
   id: serial('id').primaryKey(),
   email: text('email').notNull().unique(),
@@ -239,6 +299,7 @@ export const users = pgTable('users', {
   createdAt: createdAt(),
 });
 
+// κλειδια για scripts. κραταμε μονο το sha256 hash, οχι το ιδιο το key
 export const apiKeys = pgTable('api_keys', {
   id: serial('id').primaryKey(),
   name: text('name').notNull(),
@@ -248,11 +309,17 @@ export const apiKeys = pgTable('api_keys', {
   lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
 });
 
+// τα relations δεν φτιαχνουν τιποτα στην βαση! ειναι μονο για να καταλαβαινει το drizzle τα with: {...}
+// τα πραγματικα foreign keys ειναι τα references() πιο πανω
 // ---------- Relations (για db.query.* με with:) ----------
 export const workflowsRelations = relations(workflows, ({ many, one }) => ({
   steps: many(workflowSteps),
   customers: many(workflowCustomers),
   environment: one(environments, { fields: [workflows.environmentId], references: [environments.id] }),
+  request: one(customerRequests, { fields: [workflows.requestId], references: [customerRequests.id] }),
+}));
+export const customerRequestsRelations = relations(customerRequests, ({ one }) => ({
+  customer: one(customers, { fields: [customerRequests.customerId], references: [customers.id] }),
 }));
 export const workflowCustomersRelations = relations(workflowCustomers, ({ one }) => ({
   workflow: one(workflows, { fields: [workflowCustomers.workflowId], references: [workflows.id] }),

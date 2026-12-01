@@ -39,6 +39,13 @@ const PATHS = {
   arrow: <path d="M5 12h14m-5-5 5 5-5 5" />,
   loop: <path d="M9 14 4.5 9.5 9 5m-4.5 4.5H15a4.5 4.5 0 0 1 0 9h-2.5" />,
   trash: <path d="M5 7h14M10 4h4M7 7l1 12.5a1.5 1.5 0 0 0 1.5 1.5h5a1.5 1.5 0 0 0 1.5-1.5L17 7" />,
+  flow: (
+    <>
+      <rect x="4" y="4" width="7" height="5" rx="1.5" />
+      <rect x="13" y="15" width="7" height="5" rx="1.5" />
+      <path d="M7.5 9v3.5A1.5 1.5 0 0 0 9 14h7.5v1" />
+    </>
+  ),
 } as const;
 
 export type IconName = keyof typeof PATHS;

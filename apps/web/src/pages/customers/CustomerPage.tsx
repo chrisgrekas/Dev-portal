@@ -2,23 +2,31 @@ import { ReactNode, useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { api } from '../../api/client';
-import type { CustomerHistoryEntry, CustomerOverview, CustomerRef, Page } from '../../api/types';
+import { requestStatusMeta } from '../../api/types';
+import type { CustomerHistoryEntry, CustomerOverview, CustomerRef, CustomerRequest, Page } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { CopyIcon, useCopy } from '../../components/Code';
 import { CustomerSheet } from '../../components/CustomerSheet';
 import { Badge, Button, Empty, ErrorState, Icon, Loading, Pagination, Resource, SearchField, Segmented } from '../../components/ui';
 import { count, dayKey, formatDateTime, formatDay, formatTime, timeAgo } from '../../lib/format';
-import { describeAction, ENTITY_LABEL, ENTITY_ROUTE } from '../../lib/history';
+import { describeAction, ENTITY_LABEL, ENTITY_ROUTE, parseStatusAction } from '../../lib/history';
 import { CUSTOMER_NUMBER_RE, pushRecent } from '../../lib/customer';
 import { useEnvironments, useTitle } from '../../lib/hooks';
 import { safeHttpUrl } from '../../lib/url';
 import { NewRuleSheet } from '../rules/RuleSheets';
 import { RulesetSheet } from '../rulesets/RulesetSheet';
 import { WorkflowSheet } from '../workflows/WorkflowSheets';
+import { RequestSheet, RequestStatusControl, RequestWorkflowSheet } from './RequestSheets';
 
-type Tab = 'workflows' | 'rules' | 'rulesets' | 'history';
-const TABS: Tab[] = ['workflows', 'rules', 'rulesets', 'history'];
-const TAB_LABEL: Record<Tab, string> = { workflows: 'Workflows', rules: 'Rules', rulesets: 'Rulesets', history: 'Ιστορικό' };
+type Tab = 'workflows' | 'rules' | 'rulesets' | 'requests' | 'history';
+const TABS: Tab[] = ['workflows', 'rules', 'rulesets', 'requests', 'history'];
+const TAB_LABEL: Record<Tab, string> = {
+  workflows: 'Workflows',
+  rules: 'Rules',
+  rulesets: 'Rulesets',
+  requests: 'Αιτήματα',
+  history: 'Ιστορικό',
+};
 const HISTORY_PAGE = 50;
 
 export default function CustomerPage() {
@@ -84,6 +92,8 @@ function Hub({ number }: { number: string }) {
   const [filter, setFilter] = useState('');
   const [historyPage, setHistoryPage] = useState(1);
   const [sheet, setSheet] = useState<null | 'create' | 'edit' | 'git'>(null);
+  // Αίτημα που επεξεργάζεται / στο οποίο προστίθεται workflow
+  const [requestSheet, setRequestSheet] = useState<null | { kind: 'edit' | 'workflow'; request: CustomerRequest }>(null);
 
   const setParam = (key: string, value: string | null) =>
     setParams(
@@ -105,6 +115,11 @@ function Hub({ number }: { number: string }) {
       }),
     enabled: query.isSuccess,
     placeholderData: keepPreviousData,
+  });
+  const requests = useQuery({
+    queryKey: ['customer', number, 'requests'],
+    queryFn: () => api<CustomerRequest[]>(`/customers/${number}/requests`),
+    enabled: query.isSuccess,
   });
   const c = query.data;
   useTitle(c ? `${c.name} · ${c.customerNumber}` : number);
@@ -146,12 +161,19 @@ function Hub({ number }: { number: string }) {
     workflows: workflows.length,
     rules: rules.length,
     rulesets: rulesets.length,
+    // Τα αιτήματα δεν έχουν περιβάλλον — ίδια σε κάθε φίλτρο.
+    requests: requests.data?.length,
     history: history.data?.total,
   };
   const withC = (path: string) => `${path}?c=${c.customerNumber}`;
   const ref: CustomerRef = { id: c.id, name: c.name, customerNumber: c.customerNumber };
   const envName = (id: number | null) => envs.data?.find((e) => e.id === id)?.name;
-  const createFor: Partial<Record<Tab, string>> = { workflows: 'Νέο workflow', rules: 'Νέο rule', rulesets: 'Νέο ruleset' };
+  const createFor: Partial<Record<Tab, string>> = {
+    workflows: 'Νέο workflow',
+    rules: 'Νέο rule',
+    rulesets: 'Νέο ruleset',
+    requests: 'Νέο αίτημα',
+  };
 
   const list = (items: ReactNode[]) => (items.length ? <ul className="list">{items}</ul> : null);
   const empty = (what: string) => <Empty title={filter ? 'Κανένα αποτέλεσμα' : `${what}${env ? ` στο ${envName(env) ?? 'περιβάλλον'}` : ''}`} />;
@@ -247,6 +269,64 @@ function Hub({ number }: { number: string }) {
           (π.χ. σε εκχώρηση συνεργάτη).
         </Empty>
       ));
+  } else if (tab === 'requests') {
+    body = (
+      <Resource query={requests}>
+        {(items) => {
+          const shown = items.filter((r) => match(filter, r.title, r.body, r.author, r.workflow?.name, requestStatusMeta(r.status).label));
+          if (!shown.length)
+            return filter ? (
+              empty('')
+            ) : (
+              <Empty title="Κανένα αίτημα">Ό,τι ζητά ο πελάτης, με ποιος το κατέγραψε και πότε — και αν χρειάζεται, ένα workflow γι' αυτό.</Empty>
+            );
+          return (
+            <ul className="request-list">
+              {shown.map((r) => (
+                <li key={r.id} className="request-card">
+                  <div className="request-head">
+                    <h3 className="request-title">{r.title}</h3>
+                    <div className="request-actions">
+                      <RequestStatusControl customerNumber={c.customerNumber} request={r} canEdit={canEdit} />
+                      {canEdit && (
+                        <Button variant="plain" size="sm" onClick={() => setRequestSheet({ kind: 'edit', request: r })}>
+                          <Icon name="edit" size={14} />
+                          Επεξεργασία
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                  <p className="request-meta" title={formatDateTime(r.createdAt)}>
+                    {r.author} · {timeAgo(r.createdAt)}
+                    {r.updatedAt !== r.createdAt && <span> · ενημερώθηκε {timeAgo(r.updatedAt)}</span>}
+                  </p>
+                  {r.body.trim() && <p className="request-body">{r.body}</p>}
+                  <div className="request-foot">
+                    {r.workflow ? (
+                      <Link to={withC(`/workflows/${r.workflow.id}`)} className="request-workflow">
+                        <Icon name="flow" size={14} />
+                        <span>{r.workflow.name}</span>
+                        <span className="request-workflow-meta">
+                          {r.workflow.stepCount} {r.workflow.stepCount === 1 ? 'βήμα' : 'βήματα'}
+                        </span>
+                        <Icon name="chevron" size={14} />
+                      </Link>
+                    ) : (
+                      canEdit && (
+                        <button type="button" className="link-btn" onClick={() => setRequestSheet({ kind: 'workflow', request: r })}>
+                          <Icon name="plus" size={13} />
+                          Workflow για το αίτημα
+                        </button>
+                      )
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          );
+        }}
+      </Resource>
+    );
   } else {
     body = <HistoryList query={history} onPage={setHistoryPage} page={historyPage} withC={withC} />;
   }
@@ -332,6 +412,13 @@ function Hub({ number }: { number: string }) {
       {sheet === 'create' && tab === 'rulesets' && (
         <RulesetSheet initialCustomers={[ref]} customerContext={c.customerNumber} onClose={() => setSheet(null)} />
       )}
+      {sheet === 'create' && tab === 'requests' && <RequestSheet customer={ref} onClose={() => setSheet(null)} />}
+      {requestSheet?.kind === 'edit' && (
+        <RequestSheet customer={ref} request={requestSheet.request} onClose={() => setRequestSheet(null)} />
+      )}
+      {requestSheet?.kind === 'workflow' && (
+        <RequestWorkflowSheet customerNumber={c.customerNumber} request={requestSheet.request} onClose={() => setRequestSheet(null)} />
+      )}
     </div>
   );
 }
@@ -368,6 +455,7 @@ function HistoryList({
                   {g.items.map((e) => {
                     const route = ENTITY_ROUTE[e.entityType];
                     const name = e.entityName ?? `#${e.entityId}`;
+                    const st = parseStatusAction(e.action);
                     return (
                       <li key={e.id} className="log-row">
                         <time className="log-time" dateTime={e.createdAt} title={formatDateTime(e.createdAt)}>
@@ -384,9 +472,16 @@ function HistoryList({
                               <span className="log-entity">{name}</span>
                             )}
                           </div>
+                          {st && (
+                            <div className="log-status">
+                              <Badge tone={requestStatusMeta(st.from).tone}>{requestStatusMeta(st.from).label}</Badge>
+                              <span className="meta-muted" aria-label="σε">→</span>
+                              <Badge tone={requestStatusMeta(st.to).tone}>{requestStatusMeta(st.to).label}</Badge>
+                            </div>
+                          )}
                           {e.reason && <div className="list-sub log-reason">{e.reason}</div>}
+                          <div className="list-sub log-author">{e.author}</div>
                         </div>
-                        <span className="log-author">{e.author}</span>
                       </li>
                     );
                   })}

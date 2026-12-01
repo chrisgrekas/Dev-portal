@@ -8,28 +8,29 @@
 
 ### Πλοήγηση
 - Πάνω μπάρα με **δύο κύρια σημεία: Πελάτες** (αρχική `/`) **και Wiki**, συν ένα διακριτικό **Όλα** (`/all`) για rules / rulesets / workflows που δεν ανήκουν σε πελάτη.
-- **Spotlight** με `⌘K` / `Ctrl+K` (ή `/`) από οποιαδήποτε σελίδα: πελάτες (7ψήφιο ή όνομα) και άρθρα wiki (βρίσκονται και από τα πεδία myClaim/weDAT μέσα τους)· `↑` `↓` `Enter` `Esc`.
+- **Spotlight** με `Cmd+K` / `Ctrl+K` (ή `/`) από οποιαδήποτε σελίδα: πελάτες (7ψήφιο ή όνομα) και άρθρα wiki (βρίσκονται και από τα πεδία myClaim/weDAT μέσα τους)· `Up` `Down` `Enter` `Esc`.
 - Τα **Snippets** και το **γενικό Ιστορικό** δεν εμφανίζονται πλέον στο UI (τα endpoints μένουν στο API). Το ιστορικό ζει **ανά πελάτη**.
 
 ### Πελάτες
-- **Αρχική:** μεγάλη αναζήτηση για **7ψήφιο αριθμό πελάτη** ή όνομα. 7 ψηφία + `Enter` → σελίδα πελάτη· αν δεν υπάρχει, `+ Δημιουργία πελάτη` (editors/admins). Από κάτω, κάρτες με τους πρόσφατους πελάτες (αποθηκεύονται στον browser).
+- **Αρχική:** μεγάλη αναζήτηση για **7ψήφιο αριθμό πελάτη** ή όνομα. 7 ψηφία + `Enter` -> σελίδα πελάτη· αν δεν υπάρχει, `+ Δημιουργία πελάτη` (editors/admins). Από κάτω, κάρτες με τους πρόσφατους πελάτες (αποθηκεύονται στον browser).
 - Ο **αριθμός πελάτη είναι ακριβώς 7 ψηφία** — το ελέγχουν το UI (ήπιος μετρητής `X / 7`), το API και η βάση (CHECK constraint).
 - **Customer Hub** (`/customers/1234567`):
   - Header: αριθμός (κλικ = αντιγραφή), **Git repository** (`customers.git_url`, άνοιγμα σε νέο tab + αντιγραφή) ή `+ Προσθήκη Git URL`.
   - **Φίλτρο περιβάλλοντος** (`Όλα | prod | test`) που εφαρμόζεται σε όλα τα tabs.
-  - Tabs **Workflows · Rules · Rulesets · Ιστορικό**. Τα rulesets προκύπτουν από τα βήματα των workflows του πελάτη (πελάτης → workflow → βήμα → ruleset → rule).
-  - **Ιστορικό:** μόνο ό,τι αφορά τον πελάτη (τον ίδιο, τα workflows/rules του, τα rulesets των workflows του), ανά μέρα, με 24ωρη ώρα.
+  - Tabs **Workflows · Rules · Rulesets · Αιτήματα · Ιστορικό**. Τα rulesets προκύπτουν από τα βήματα των workflows του πελάτη (πελάτης -> workflow -> βήμα -> ruleset -> rule).
+  - **Αιτήματα πελάτη:** τίτλος + ελεύθερο κείμενο· ο **συντάκτης μπαίνει αυτόματα** από τη συνεδρία (δεν τον στέλνει ο client). Κάθε αίτημα έχει **κατάσταση** `To-do` (προεπιλογή) · `In progress` · `On hold` · `Done`, που αλλάζει και κατευθείαν από την κάρτα· όταν αλλάζει **μόνο** η κατάσταση δεν χρειάζεται αιτιολογία. Στο ιστορικό η αλλαγή κατάστασης είναι δική της εγγραφή (`action`: `status todo done`) και εμφανίζεται ως «To-do → Done» με το email του χρήστη. Κατά την καταχώρηση (ή αργότερα) μπορεί να φτιαχτεί **workflow του αιτήματος**, που ζει μόνο μέσα στο αίτημα: **δεν** εμφανίζεται στα Workflows του πελάτη, στη λίστα workflows ή στο «Όλα», και σβήνεται μαζί με το αίτημα.
+  - **Ιστορικό:** μόνο ό,τι αφορά τον πελάτη (τον ίδιο, τα workflows/rules του, τα rulesets των workflows του), ανά μέρα, με 24ωρη ώρα και το email του χρήστη κάτω από κάθε αλλαγή.
   - `+ Νέο workflow / rule` με τον πελάτη ήδη επιλεγμένο. Νέο ruleset: από το βήμα ενός workflow στο διάγραμμα.
 - Ένας πελάτης έχει **πολλά workflows**· το καθένα έχει υποχρεωτικό **«Πότε ενεργοποιείται»** (`trigger`). Κάθε βήμα έχει **σημειώσεις**.
 
 ### Rules: Action Cards
 - Κάθε έκδοση rule έχει προαιρετικό **Trigger / Condition** (π.χ. `Status = Deeplink Completed`) και **ενέργειες** με σειρά εκτέλεσης (`rule_versions.actions`, jsonb). Ο ελεύθερος κώδικας (`code`) μένει — τα παλιά rules εμφανίζονται όπως πριν.
-- Layouts: **http** (μέθοδος, URL, Headers / Request / Response), **code**, **text**, **rule_ref** (Apply Rule → άλλο rule), **status** (νέο status + συνθήκη).
+- Layouts: **http** (μέθοδος, URL, Headers / Request / Response), **code**, **text**, **rule_ref** (Apply Rule -> άλλο rule), **status** (νέο status + συνθήκη).
 - **Τύποι ενεργειών** (`action_types`): 4 προεπιλεγμένοι (Call Up URL, Save Template Fields, Apply Rule, Change Status). Όποιος γράψει νέο όνομα στο «Προσθήκη ενέργειας» (π.χ. «Send Email») τον δημιουργεί για όλη την ομάδα, διαλέγοντας layout.
 - Στο Apply Rule και στα Απαιτούμενα Rules του wiki: αν το rule δεν υπάρχει, «+ Δημιουργία rule» το φτιάχνει ως placeholder χωρίς να κλείσει η φόρμα.
 - Νέα έκδοση = αλλαγή σε κώδικα **ή** trigger **ή** ενέργειες (αλλιώς 409). Το diff συγκρίνει **ανά ενέργεια**: ποιες προστέθηκαν, αφαιρέθηκαν ή άλλαξαν (π.χ. μόνο το Response της #1).
 - Οι εκδόσεις μένουν αμετάβλητες (trigger στη βάση, όπως πάντα).
-- **Αλυσίδα εκτέλεσης:** στη σελίδα κάθε rule, μπάρα «← Καλείται από · [rule] · Καλεί →», από τα Apply Rule της **νεότερης** έκδοσης κάθε rule (υπολογίζεται on-the-fly· `GET /rules/:id` → `calls`, `calledBy`).
+- **Αλυσίδα εκτέλεσης:** στη σελίδα κάθε rule, μπάρα «Καλείται από · [rule] · Καλεί», από τα Apply Rule της **νεότερης** έκδοσης κάθε rule (υπολογίζεται on-the-fly· `GET /rules/:id` -> `calls`, `calledBy`).
 
 ### Wiki (split view)
 - **Μόνιμο sidebar** με live φίλτρο: **Οδηγοί**, **Γενικά & Rules** (μόνο άρθρα).
@@ -40,12 +41,20 @@
 ### Διάγραμμα workflow
 Η σελίδα κάθε workflow δείχνει διάγραμμα ροής (layout με [ELK](https://eclipse.dev/elk/), φορτώνεται μόνο σε αυτή τη σελίδα).
 Το σχήμα κάθε βήματος προκύπτει αυτόματα από τις μεταβάσεις του — δεν χρειάζεται επιπλέον πεδίο στη βάση:
-- χωρίς εισερχόμενες ή χωρίς εξερχόμενες μεταβάσεις → αρχή/τέλος (οβάλ)
-- 2+ εξερχόμενες → απόφαση (ρόμβος)· οι ετικέτες των μεταβάσεων (π.χ. «Yes»/«No») εμφανίζονται στα βέλη
-- αλλιώς → βήμα (ορθογώνιο, γεμάτο χρώμα αν τρέχουν rulesets εκεί)
+- χωρίς εισερχόμενες ή χωρίς εξερχόμενες μεταβάσεις -> αρχή/τέλος (οβάλ)
+- 2+ εξερχόμενες -> απόφαση (ρόμβος)· οι ετικέτες των μεταβάσεων (π.χ. «Yes»/«No») εμφανίζονται στα βέλη
+- αλλιώς -> βήμα (ορθογώνιο, γεμάτο χρώμα αν τρέχουν rulesets εκεί)
 
 Η **σειρά** (`order`) των βημάτων καθορίζει ποιες μεταβάσεις είναι «επιστροφές». Μικρές ροές σχεδιάζονται οριζόντια, μεγάλες κάθετα.
-Κλικ σε βήμα → τα rulesets και rules του.
+Κλικ σε βήμα -> τα rulesets και rules του.
+
+**Μετακίνηση βημάτων (editors/admins):** σύρε ένα βήμα με το ποντίκι· τα βέλη ακολουθούν και οι θέσεις όλων των βημάτων αποθηκεύονται (`workflow_steps.pos_x/pos_y`), ώστε η διάταξη να μένει ίδια για όλους. Το «Αυτόματη διάταξη» (δίπλα στο zoom) επαναφέρει τη διάταξη του ELK. Οι θέσεις είναι μόνο εμφάνιση: δεν θέλουν αιτιολογία και δεν γράφονται στο ιστορικό. Βήμα που προστίθεται αργότερα μπαίνει στη θέση του ELK μέχρι να το μετακινήσεις.
+
+**Νέα μετάβαση με σύρσιμο (editors/admins):** περνώντας το ποντίκι πάνω από ένα βήμα εμφανίζονται τελείες στις 4 πλευρές του. Σύρε από μια τελεία πάνω σε άλλο βήμα και η μετάβαση δημιουργείται (χωρίς ετικέτα). Επιτρέπεται και μετάβαση στον εαυτό του (σύρε έξω από το βήμα και ξανά πάνω του· σχεδιάζεται ως θηλιά δεξιά). Διπλή μετάβαση δεν επιτρέπεται (`409` και από το API).
+
+**Δεξί κλικ σε βήμα (editors/admins):** μενού με *Rules του βήματος*, *Επεξεργασία* και *Διαγραφή*. Η διαγραφή σβήνει και τις μεταβάσεις του βήματος· τα rulesets μένουν (απλώς αποσυνδέονται).
+
+**Σχήμα και χρώμα:** στη φόρμα του βήματος διαλέγεις σχήμα (*Αυτόματο* · Αρχή/τέλος · Βήμα · Απόφαση) και χρώμα (προεπιλογή, πράσινο, πορτοκαλί, κόκκινο, μωβ, γκρι — με παραλλαγές για dark mode). Όπως και οι θέσεις, είναι μόνο εμφάνιση: δεν θέλουν αιτιολογία ούτε γράφονται στο ιστορικό. Αιτιολογία ζητείται μόνο όταν αλλάζει όνομα, σειρά ή σημειώσεις.
 
 ## Stack
 - **Web:** React + Vite + TypeScript, TanStack Query, React Router 7. Minimal design με Apple αισθητική, light/dark αυτόματα
@@ -90,7 +99,7 @@ npm run db:seed      # ΨΕΥΤΙΚΑ δεδομένα — σβήνει ό,τι 
 npm run api
 ```
 - API: http://localhost:3000/api/v1
-- **Swagger:** http://localhost:3000/api/docs → τρέξε `POST /auth/login` (το session cookie μπαίνει αυτόματα) ή *Authorize* με `X-API-Key`
+- **Swagger:** http://localhost:3000/api/docs -> τρέξε `POST /auth/login` (το session cookie μπαίνει αυτόματα) ή *Authorize* με `X-API-Key`
 - Login δοκιμής: `admin@example.com` / `admin123` — **μόνο για τοπική χρήση**, άλλαξέ το πριν ανέβει σε server
 
 Σε δεύτερο τερματικό:
@@ -98,7 +107,7 @@ npm run api
 npm run web
 ```
 - **Portal:** http://localhost:5173 (το `/api` προωθείται αυτόματα στο API, οπότε δεν χρειάζεται ρύθμιση CORS)
-- Για production: `npm run build:web` → στατικά αρχεία στο `apps/web/dist/`. Αν το API είναι σε άλλο domain, όρισε `VITE_API_URL` πριν το build (βλ. `apps/web/.env.example`) και `CORS_ORIGIN` στο API.
+- Για production: `npm run build:web` -> στατικά αρχεία στο `apps/web/dist/`. Αν το API είναι σε άλλο domain, όρισε `VITE_API_URL` πριν το build (βλ. `apps/web/.env.example`) και `CORS_ORIGIN` στο API.
 
 ## Χρήσιμες εντολές
 | Εντολή | Τι κάνει |
@@ -123,8 +132,8 @@ npm run web
 ## Ασφάλεια
 | Τι | Πώς |
 |---|---|
-| Συνεδρία | JWT σε cookie `dp_session`: `HttpOnly` (δεν το βλέπει JavaScript → ένα XSS δεν κλέβει το token), `SameSite=Lax`, `Secure` σε production, 12 ώρες. `POST /auth/logout` το σβήνει. Συστήματα/scripts: `X-API-Key`. |
-| CSRF | `SameSite=Lax` + εγγραφές με cookie από ξένο `Origin` / `Sec-Fetch-Site: cross-site` → 403. |
+| Συνεδρία | JWT σε cookie `dp_session`: `HttpOnly` (δεν το βλέπει JavaScript -> ένα XSS δεν κλέβει το token), `SameSite=Lax`, `Secure` σε production, 12 ώρες. `POST /auth/logout` το σβήνει. Συστήματα/scripts: `X-API-Key`. |
+| CSRF | `SameSite=Lax` + εγγραφές με cookie από ξένο `Origin` / `Sec-Fetch-Site: cross-site` -> 403. |
 | Brute-force | Rate limit ανά IP: 100 αιτήματα/λεπτό γενικά, **5 προσπάθειες login/λεπτό** (`THROTTLE_LIMIT`, `LOGIN_THROTTLE_LIMIT`). Ο χρόνος απάντησης του login δεν μαρτυρά αν υπάρχει το email. |
 | Secrets | Με `NODE_ENV=production` το API **δεν ξεκινά** αν το `JWT_SECRET` λείπει / είναι «change-me…» / < 32 χαρακτήρες, ή αν λείπει το `CORS_ORIGIN` ή είναι `*`. Κανένα endpoint δεν επιστρέφει `passwordHash` / `hashedKey`. |
 | Σφάλματα | Τα μη αναμενόμενα σφάλματα (βάση κ.λπ.) γράφονται στο log του server· ο client παίρνει μόνο `500 Internal server error`. |
@@ -139,31 +148,34 @@ npm run web
 ### Ανέβασμα σε server — checklist
 1. `apps/api/.env`: `NODE_ENV=production`, νέο `JWT_SECRET` (`node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`), `CORS_ORIGIN=https://<portal>`, `TRUST_PROXY=1` αν υπάρχει reverse proxy, κωδικός βάσης ≠ `portal`.
 2. Άλλαξε τον κωδικό του `admin@example.com` (ή φτιάξε νέο admin και σβήσε τον δοκιμαστικό). **Μην τρέξεις `db:seed` στον server.**
-3. Σέρβιρε το portal και το API από το **ίδιο origin** μέσω HTTPS (π.χ. nginx: `/` → `apps/web/dist`, `/api` → `localhost:3000`). Έτσι το cookie μένει first-party.
+3. Σέρβιρε το portal και το API από το **ίδιο origin** μέσω HTTPS (π.χ. nginx: `/` -> `apps/web/dist`, `/api` -> `localhost:3000`). Έτσι το cookie μένει first-party.
 4. Ο web server να στέλνει και ως headers: `Content-Security-Policy` (ίδιο με το `<meta>` + `frame-ancestors 'none'`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Strict-Transport-Security`.
 - `myclaimId` + `source` (manual/sync) υπάρχουν ήδη για τον μελλοντικό συγχρονισμό με το myClaim.
 
 ## Βασικά endpoints
-- `POST /auth/login` → βάζει το HttpOnly session cookie (το body έχει μόνο τον χρήστη) · `POST /auth/logout` · `GET /auth/me`
-- `GET /customers/:customerNumber` → ο πελάτης με workflows, rules, rulesets (μέσω workflows) και snippets
-- `GET /customers?search=` → αναζήτηση (ο αριθμός ταιριάζει από την αρχή, το όνομα οπουδήποτε)
-- `PATCH /customers/:customerNumber` → όνομα / αριθμός / `gitUrl` (με `reason`)
-- `GET /customers/:customerNumber/history?environmentId=&page=` → ιστορικό μόνο για τον πελάτη (με `entityName`)
-- `GET /search?q=` → Spotlight: πελάτες, άρθρα (ψάχνει σε τίτλο, κείμενο και πεδία myClaim/weDAT)
-- `GET /wiki/summary` → τίτλοι άρθρων + πρόσφατες αλλαγές (sidebar)
-- `?withoutCustomer=true` στα `/rules`, `/rulesets`, `/workflows` → μόνο όσα δεν ανήκουν σε πελάτη
-- `PATCH /workflows/:id/steps/:stepId` → όνομα, σειρά, σημειώσεις βήματος (με `reason`)
-- `GET /wiki/articles?search=&category=guide|general|rules`, `GET|POST|PATCH|DELETE /wiki/articles/:id` (με `myclaimFields`, `wedatFields`, `ruleIds` — κενό κείμενο → αφαιρείται· το `search` ψάχνει σε `title`, `body`, `myclaimFields`, `wedatFields`)
+- `POST /auth/login` -> βάζει το HttpOnly session cookie (το body έχει μόνο τον χρήστη) · `POST /auth/logout` · `GET /auth/me`
+- `GET /customers/:customerNumber` -> ο πελάτης με workflows, rules, rulesets (μέσω workflows) και snippets
+- `GET /customers?search=` -> αναζήτηση (ο αριθμός ταιριάζει από την αρχή, το όνομα οπουδήποτε)
+- `PATCH /customers/:customerNumber` -> όνομα / αριθμός / `gitUrl` (με `reason`)
+- `GET /customers/:customerNumber/history?environmentId=&page=` -> ιστορικό μόνο για τον πελάτη (με `entityName`)
+- `GET /search?q=` -> Spotlight: πελάτες, άρθρα (ψάχνει σε τίτλο, κείμενο και πεδία myClaim/weDAT)
+- `GET /wiki/summary` -> τίτλοι άρθρων + πρόσφατες αλλαγές (sidebar)
+- `?withoutCustomer=true` στα `/rules`, `/rulesets`, `/workflows` -> μόνο όσα δεν ανήκουν σε πελάτη
+- `PATCH /workflows/:id/steps/:stepId` -> όνομα, σειρά, σημειώσεις βήματος (με `reason`)
+- `GET /wiki/articles?search=&category=guide|general|rules`, `GET|POST|PATCH|DELETE /wiki/articles/:id` (με `myclaimFields`, `wedatFields`, `ruleIds` — κενό κείμενο -> αφαιρείται· το `search` ψάχνει σε `title`, `body`, `myclaimFields`, `wedatFields`)
 - `GET /rules?search=&customerId=&environmentId=&page=&pageSize=`
-- `GET /rules/:id` → με την τρέχουσα έκδοση κώδικα, πελάτες, περιβάλλοντα, rulesets
-- `POST /rules/:id/versions` → **νέα έκδοση (η κύρια ενέργεια)**: `code`, `triggerCondition`, `actions[]`, `reason`
+- `GET /rules/:id` -> με την τρέχουσα έκδοση κώδικα, πελάτες, περιβάλλοντα, rulesets
+- `POST /rules/:id/versions` -> **νέα έκδοση (η κύρια ενέργεια)**: `code`, `triggerCondition`, `actions[]`, `reason`
 - `GET /action-types?search=`, `POST /action-types` (`{ name, layout }`, editors/admins)
 - `GET /rules/:id/versions`, `GET /rules/:id/versions/:n`
-- `GET /workflows/:id/graph` → βήματα, μεταβάσεις και rulesets/rules ανά βήμα (για τον γράφο)
+- `GET /workflows/:id/graph` -> βήματα, μεταβάσεις και rulesets/rules ανά βήμα (για τον γράφο)
 - `POST /workflows/:id/steps`, `POST /workflows/:id/transitions`
+- `DELETE /workflows/:id/steps/:stepId` -> διαγραφή βήματος · `shape` (`terminal|process|decision|null`) και `color` (`blue|green|orange|red|purple|gray|null`) στο `POST`/`PATCH` βήματος, χωρίς `reason`
+- `PUT /workflows/:id/layout` (`{ positions: [{ stepId, x, y }] }`) · `DELETE /workflows/:id/layout` -> θέσεις βημάτων στο διάγραμμα (το `GET /workflows/:id/graph` δίνει `x`, `y` ή `null`)
+- `GET|POST /customers/:customerNumber/requests` (POST: `title`, `body`, προαιρετικά `status`, `workflowName`) · `status`: `todo|in_progress|on_hold|done`· `PATCH` μόνο με `status` δεν θέλει `reason` · `PATCH|DELETE /customer-requests/:id` · `POST /customer-requests/:id/workflow`
 - `/rulesets`, `/snippets`, `/customers`, `/environments`, `/changelog`
-- `POST /api-keys` (admin) → το key εμφανίζεται **μία φορά**
+- `POST /api-keys` (admin) -> το key εμφανίζεται **μία φορά**
 
 ## Επόμενα βήματα
-1. Επεξεργασία της ροής μέσα από το διάγραμμα (σύρσιμο για νέα μετάβαση, διαγραφή βημάτων/μεταβάσεων — θέλει και endpoints στο API)
+1. Επεξεργασία μεταβάσεων μέσα από το διάγραμμα (ετικέτα, διαγραφή — θέλει και endpoints στο API)
 2. Αργότερα: script συγχρονισμού με το myClaim, που καλεί αυτό το API με API key

@@ -1,0 +1,2 @@
+CREATE TYPE "public"."request_status" AS ENUM('todo', 'in_progress', 'on_hold', 'done');--> statement-breakpoint
+ALTER TABLE "customer_requests" ADD COLUMN "status" "request_status" DEFAULT 'todo' NOT NULL;

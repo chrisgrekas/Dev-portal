@@ -7,6 +7,9 @@ import './styles.css';
 import { ApiError } from './api/client';
 import { AuthProvider } from './auth/AuthContext';
 import { App } from './App';
+import { initTheme } from './lib/theme';
+
+initTheme();
 
 const queryClient: QueryClient = new QueryClient({
   // Η σελίδα πελάτη συγκεντρώνει τα πάντα — μετά από κάθε αλλαγή ξαναφορτώνεται.

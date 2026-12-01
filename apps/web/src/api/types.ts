@@ -143,18 +143,66 @@ export interface Workflow {
   updatedAt: string;
 }
 
+export type StepShape = 'terminal' | 'process' | 'decision';
+export type StepColor = 'blue' | 'green' | 'orange' | 'red' | 'purple' | 'gray';
+/** Σχήματα βήματος στο διάγραμμα (null = αυτόματα από τις μεταβάσεις) */
+export const STEP_SHAPES: { value: StepShape; label: string }[] = [
+  { value: 'terminal', label: 'Αρχή / τέλος' },
+  { value: 'process', label: 'Βήμα' },
+  { value: 'decision', label: 'Απόφαση' },
+];
+/** Χρώματα βήματος (null = προεπιλογή) */
+export const STEP_COLORS: { value: StepColor; label: string }[] = [
+  { value: 'blue', label: 'Μπλε' },
+  { value: 'green', label: 'Πράσινο' },
+  { value: 'orange', label: 'Πορτοκαλί' },
+  { value: 'red', label: 'Κόκκινο' },
+  { value: 'purple', label: 'Μωβ' },
+  { value: 'gray', label: 'Γκρι' },
+];
+
 export interface WorkflowStep {
   id: number;
   workflowId: number;
   name: string;
   order: number;
   description: string | null;
+  shape: StepShape | null;
+  color: StepColor | null;
 }
 
 export interface WorkflowDetail extends Workflow {
   environment: Environment | null;
   customers: Customer[];
   steps: WorkflowStep[];
+  /** Αν το workflow φτιάχτηκε μέσα από αίτημα πελάτη (τότε δεν εμφανίζεται στα Workflows). */
+  requestId: number | null;
+  request: { id: number; title: string; customer: CustomerRef } | null;
+}
+
+// ---------- Αιτήματα πελάτη ----------
+export type RequestStatus = 'todo' | 'in_progress' | 'on_hold' | 'done';
+/** Σειρά, ετικέτα και χρώμα κάθε status (ίδια σειρά με το enum της βάσης). */
+export const REQUEST_STATUSES: { value: RequestStatus; label: string; tone: 'neutral' | 'accent' | 'orange' | 'green' }[] = [
+  { value: 'todo', label: 'To-do', tone: 'neutral' },
+  { value: 'in_progress', label: 'In progress', tone: 'accent' },
+  { value: 'on_hold', label: 'On hold', tone: 'orange' },
+  { value: 'done', label: 'Done', tone: 'green' },
+];
+export const requestStatusMeta = (s: RequestStatus) => REQUEST_STATUSES.find((x) => x.value === s) ?? REQUEST_STATUSES[0];
+
+export interface CustomerRequest {
+  id: number;
+  customerId: number;
+  title: string;
+  body: string;
+  status: RequestStatus;
+  /** Ποιος το έγραψε — το βάζει ο server από τη συνεδρία */
+  author: string;
+  createdAt: string;
+  updatedAt: string;
+  /** Workflow του αιτήματος (ζει μόνο εδώ, όχι στα Workflows του πελάτη) */
+  workflow: { id: number; name: string; stepCount: number } | null;
 }
 
 export interface WorkflowGraph {
@@ -164,6 +212,11 @@ export interface WorkflowGraph {
     name: string;
     order: number;
     description: string | null;
+    /** Θέση στο διάγραμμα αν τη μετακίνησε κάποιος (null = αυτόματη διάταξη) */
+    x: number | null;
+    y: number | null;
+    shape: StepShape | null;
+    color: StepColor | null;
     rulesets: { id: number; name: string; rules: { id: number; name: string; description: string | null; order: number }[] }[];
   }[];
   edges: { id: number; source: number; target: number; label: string | null }[];

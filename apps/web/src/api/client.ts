@@ -24,7 +24,7 @@ type QueryValue = string | number | undefined | null;
 
 export async function api<T>(
   path: string,
-  opts: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown; query?: Record<string, QueryValue> } = {},
+  opts: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown; query?: Record<string, QueryValue> } = {},
 ): Promise<T> {
   const url = new URL(BASE + path, window.location.origin);
   for (const [k, v] of Object.entries(opts.query ?? {})) {
@@ -70,6 +70,7 @@ const KNOWN: Record<string, string> = {
   'Cross-site request blocked': 'Το αίτημα μπλοκαρίστηκε για λόγους ασφαλείας.',
   'Code is identical to the current version': 'Ο κώδικας είναι ίδιος με την τρέχουσα έκδοση.',
   'User exists': 'Υπάρχει ήδη χρήστης με αυτό το email.',
+  'Cannot demote the last admin': 'Δεν γίνεται: είναι ο τελευταίος admin. Κάνε πρώτα κάποιον άλλον admin.',
   'Customer number already exists': 'Υπάρχει ήδη πελάτης με αυτόν τον αριθμό.',
   'Environment already exists': 'Το περιβάλλον υπάρχει ήδη.',
   'Both steps must belong to this workflow': 'Και τα δύο βήματα πρέπει να ανήκουν σε αυτό το workflow.',

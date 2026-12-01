@@ -4,6 +4,7 @@ import { IsBoolean, IsInt, IsOptional, IsString, Max, Min, MaxLength } from 'cla
 import { MAX } from './limits';
 
 // Κοινά query params για όλες τις λίστες: σελίδα, μέγεθος, αναζήτηση, φίλτρα
+// αυτη η κλαση την κανουν extend τα query DTOs των λιστων (rules, workflows κτλ)
 export class ListQuery {
   @ApiPropertyOptional({ default: 1 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1)
   page: number = 1;
@@ -21,6 +22,7 @@ export class ListQuery {
   environmentId?: number;
 
   @ApiPropertyOptional({ description: 'Μόνο όσα δεν ανήκουν σε κανέναν πελάτη (rules, workflows, rulesets)' })
+  // απο το query ερχεται σαν string 'true' οποτε το μετατρεπουμε σε κανονικο boolean
   @IsOptional() @Transform(({ value }) => value === true || value === 'true') @IsBoolean()
   withoutCustomer?: boolean;
 }
@@ -32,4 +34,5 @@ export interface Page<T> {
   pageSize: number;
 }
 
+// π.χ. σελιδα 3 με pageSize 20 => προσπερναμε τις πρωτες 40 εγγραφες
 export const offset = (q: ListQuery) => (q.page - 1) * q.pageSize;

@@ -15,13 +15,16 @@ import { ListQuery, offset } from '../common/pagination';
 import { authorOf, CurrentUser, Principal, Roles } from '../auth/auth.decorators';
 import { MAX } from '../common/limits';
 
+// οι κατηγοριες των αρθρων: οδηγοι, γενικα, rules
 const CATEGORIES = ['guide', 'general', 'rules'] as const;
 type Category = (typeof CATEGORIES)[number];
 
 /** Κενό ή μόνο κενά → null (ώστε η ενότητα να μην εμφανίζεται). Κρατάμε το κείμενο αυτούσιο αλλιώς. */
+// το replace κοβει μονο τα κενα στο τελος, γιατι στην αρχη μπορει να ειναι σημαντικα (π.χ. εσοχες)
 const blankToNull = (v?: string) => (v === undefined || v.trim() === '' ? null : v.replace(/\s+$/, ''));
 
 // ---------- DTOs ----------
+// κανει extend το ListQuery και προσθετει και φιλτρο κατηγοριας
 class ArticleQuery extends ListQuery {
   @ApiPropertyOptional({ enum: CATEGORIES }) @IsOptional() @IsIn(CATEGORIES) category?: Category;
 }
@@ -55,6 +58,7 @@ export class WikiService {
 
   /** Η αναζήτηση ψάχνει σε τίτλο, κείμενο και στα επικολλημένα πεδία myClaim / weDAT. */
   async listArticles(q: ArticleQuery) {
+    // αν δεν υπαρχει search το like βγαινει '%undefined%' αλλα δεν πειραζει γιατι τοτε δεν το χρησιμοποιουμε
     const like = `%${q.search}%`;
     const where = and(
       q.category ? eq(wikiArticles.category, q.category) : undefined,
@@ -68,6 +72,7 @@ export class WikiService {
     const items = await this.db
       .select({
         id: wikiArticles.id, title: wikiArticles.title, category: wikiArticles.category, updatedAt: wikiArticles.updatedAt,
+        // για την λιστα δεν φερνουμε ολο το κειμενο, μονο τους πρωτους 240 χαρακτηρες
         excerpt: sql<string>`left(${wikiArticles.body}, 240)`,
       })
       .from(wikiArticles).where(where)
@@ -81,6 +86,7 @@ export class WikiService {
   async getArticle(id: number) {
     const [a] = await this.db.select().from(wikiArticles).where(eq(wikiArticles.id, id));
     if (!a) throw new NotFoundException(`Article ${id} not found`);
+    // τα rules που αφορουν το αρθρο, με την σειρα που τα εβαλε ο χρηστης
     const relatedRules = await this.db.select({ id: rules.id, name: rules.name, description: rules.description })
       .from(wikiArticleRules).innerJoin(rules, eq(rules.id, wikiArticleRules.ruleId))
       .where(eq(wikiArticleRules.articleId, id)).orderBy(asc(wikiArticleRules.order));
@@ -94,6 +100,7 @@ export class WikiService {
     if (found.length !== ids.length) throw new BadRequestException('Unknown rule id(s)');
   }
 
+  // ιδιο με το setRules στα rulesets, σβηνει ολα και τα ξαναβαζει με την νεα σειρα
   private async setRules(tx: Pick<DB, 'insert' | 'delete'>, id: number, ruleIds?: number[]) {
     if (ruleIds === undefined) return;
     await tx.delete(wikiArticleRules).where(eq(wikiArticleRules.articleId, id));
@@ -101,6 +108,7 @@ export class WikiService {
   }
 
   async createArticle(dto: CreateArticleDto, author: string) {
+    // τον ελεγχο τον κανουμε πριν το transaction για να μην ανοιγουμε transaction αδικα
     await this.ensureRulesExist(dto.ruleIds);
     const id = await this.db.transaction(async (tx) => {
       const [a] = await tx.insert(wikiArticles).values({
@@ -117,6 +125,7 @@ export class WikiService {
   async updateArticle(id: number, dto: UpdateArticleDto, author: string) {
     await this.ensureRulesExist(dto.ruleIds);
     await this.db.transaction(async (tx) => {
+      // τα myclaimFields/wedatFields τα περναμε απο το blankToNull μονο αν σταλθηκαν
       const { reason, ruleIds, myclaimFields, wedatFields, ...rest } = dto;
       const fields = {
         ...rest,
@@ -145,6 +154,7 @@ export class WikiService {
     const articles = await this.db
       .select({ id: wikiArticles.id, title: wikiArticles.title, category: wikiArticles.category, updatedAt: wikiArticles.updatedAt })
       .from(wikiArticles).orderBy(wikiArticles.title);
+    // τα 6 πιο προσφατα. το [...articles] κανει αντιγραφο για να μην χαλασει η αλφαβητικη σειρα του αλλου
     const recent = [...articles].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime()).slice(0, 6);
     return { articles, recent };
   }
@@ -153,6 +163,7 @@ export class WikiService {
 // ---------- Controllers ----------
 @ApiTags('wiki') @ApiCookieAuth() @ApiSecurity('api-key')
 @Controller('wiki')
+// ξεχωριστος controller για το /wiki/summary γιατι ειναι σε αλλο path απο τα αρθρα (/wiki/articles)
 export class WikiSummaryController {
   constructor(private svc: WikiService) {}
   @Get('summary') summary() { return this.svc.summary(); }

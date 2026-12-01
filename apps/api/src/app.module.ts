@@ -10,8 +10,14 @@ import { CatalogModule } from './catalog/catalog.module';
 import { WikiModule } from './wiki/wiki.module';
 import { SearchModule } from './search/search.module';
 import { ActionTypesModule } from './action-types/action-types.module';
+import { RequestsModule } from './requests/requests.module';
 
+// το root module της εφαρμογης. καθε καινουργιο module πρεπει να μπει εδω στα imports
+// αλιως το nest δεν το βλεπει και τα endpoints του δεν υπαρχουν (μου εχει τυχει)
 @Module({
-  imports: [DbModule, CommonModule, AuthModule, RulesModule, WorkflowsModule, RulesetsModule, SnippetsModule, CatalogModule, WikiModule, SearchModule, ActionTypesModule],
+  imports: [
+    DbModule, CommonModule, AuthModule, RulesModule, WorkflowsModule, RulesetsModule, SnippetsModule, CatalogModule, WikiModule,
+    SearchModule, ActionTypesModule, RequestsModule,
+  ],
 })
 export class AppModule {}

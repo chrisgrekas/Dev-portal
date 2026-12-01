@@ -4,7 +4,8 @@ import { useAuth } from '../auth/AuthContext';
 import { ROLE_LABEL } from '../lib/format';
 import { MOD_KEY } from '../lib/customer';
 import { Spotlight } from './Spotlight';
-import { Icon } from './ui';
+import { useThemePref } from '../lib/theme';
+import { Icon, Segmented } from './ui';
 
 // Δύο κύρια σημεία: Πελάτες (αρχική) και Wiki. Το «Όλα» είναι διακριτικό, για ό,τι δεν έχει πελάτη.
 const CUSTOMER_AREA = /^\/($|customers|rules|rulesets|workflows)/;
@@ -32,6 +33,7 @@ export function Logo({ size = 22 }: { size?: number }) {
 
 function AccountMenu() {
   const { user, logout } = useAuth();
+  const [theme, setTheme] = useThemePref();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const location = useLocation();
@@ -66,6 +68,19 @@ function AccountMenu() {
           <div className="menu-header">
             <div className="menu-email">{user.email}</div>
             <div className="menu-role">{ROLE_LABEL[user.role]}</div>
+          </div>
+          <div className="menu-theme">
+            <div className="menu-theme-label">Εμφάνιση</div>
+            <Segmented
+              label="Θέμα"
+              value={theme}
+              onChange={setTheme}
+              options={[
+                { value: 'system', label: 'Σύστημα' },
+                { value: 'light', label: 'Ανοιχτό' },
+                { value: 'dark', label: 'Σκούρο' },
+              ]}
+            />
           </div>
           <Link to="/settings" role="menuitem" className="menu-item">
             Ρυθμίσεις

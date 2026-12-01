@@ -174,6 +174,7 @@ function RoleSelect({ id, value, onChange }: { id: string; value: Role; onChange
 function Users() {
   const query = useQuery({ queryKey: ['users'], queryFn: () => api<User[]>('/users') });
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<User | null>(null);
   return (
     <Section
       actions={
@@ -195,13 +196,53 @@ function Users() {
                     <div className="list-sub">Από {formatDateTime(u.createdAt)}</div>
                   </div>
                   <Badge tone={u.role === 'admin' ? 'accent' : 'neutral'}>{ROLE_LABEL[u.role]}</Badge>
+                  <IconButton icon="edit" label={`Αλλαγή ρόλου ${u.email}`} onClick={() => setEditing(u)} />
                 </li>
               ))}
           </ul>
         )}
       </Resource>
       {creating && <UserSheet onClose={() => setCreating(false)} />}
+      {editing && <UserRoleSheet user={editing} onClose={() => setEditing(null)} />}
     </Section>
+  );
+}
+
+function UserRoleSheet({ user, onClose }: { user: User; onClose: () => void }) {
+  const qc = useQueryClient();
+  const { user: me } = useAuth();
+  const [role, setRole] = useState<Role>(user.role);
+  const isMe = me?.email === user.email;
+  const m = useMutation({
+    mutationFn: () => api<User>(`/users/${user.id}`, { method: 'PATCH', body: { role } }),
+    onSuccess: () => {
+      // αν ο admin βγαλει τον εαυτο του απο admin, ξαναφορτωνουμε ωστε να φυγουν οι admin σελιδες
+      if (isMe && role !== 'admin') {
+        window.location.reload();
+        return;
+      }
+      qc.invalidateQueries({ queryKey: ['users'] });
+      onClose();
+    },
+  });
+  return (
+    <Sheet
+      title="Αλλαγή ρόλου"
+      onClose={onClose}
+      onSubmit={() => m.mutate()}
+      submitLabel="Αποθήκευση"
+      submitDisabled={role === user.role}
+      busy={m.isPending}
+      error={m.error}
+    >
+      <p className="sheet-note">{user.email}</p>
+      <Field label="Ρόλος" htmlFor="ur-role" hint="Ισχύει αμέσως, χωρίς να χρειαστεί νέα σύνδεση.">
+        <RoleSelect id="ur-role" value={role} onChange={setRole} />
+      </Field>
+      {isMe && role !== 'admin' && (
+        <p className="sheet-note sheet-note-warn">Αφαιρείς από τον εαυτό σου τον ρόλο admin. Δεν θα μπορείς πλέον να διαχειρίζεσαι χρήστες.</p>
+      )}
+    </Sheet>
   );
 }
 

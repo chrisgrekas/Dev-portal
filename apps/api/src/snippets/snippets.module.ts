@@ -11,6 +11,7 @@ import { setLinks } from '../common/links';
 import { authorOf, CurrentUser, Principal, Roles } from '../auth/auth.decorators';
 import { MAX } from '../common/limits';
 
+// τα snippets ειναι κομματια κωδικα που ξαναχρησιμοποιουμε, το language ειναι για το syntax highlight
 class CreateSnippetDto {
   @ApiProperty() @IsString() @MaxLength(MAX.short) @IsNotEmpty() title: string;
   @ApiPropertyOptional({ description: 'Σε τι χρησιμεύει' }) @IsOptional() @IsString() @MaxLength(MAX.text) description?: string;
@@ -35,6 +36,7 @@ export class SnippetsService {
 
   async list(q: ListQuery) {
     const where = and(
+      // στα snippets ψαχνουμε και μεσα στον κωδικα, οχι μονο στον τιτλο
       q.search ? or(ilike(snippets.title, `%${q.search}%`), ilike(snippets.description, `%${q.search}%`), ilike(snippets.code, `%${q.search}%`)) : undefined,
       q.customerId ? exists(this.db.select().from(snippetCustomers).where(and(eq(snippetCustomers.snippetId, snippets.id), eq(snippetCustomers.customerId, q.customerId)))) : undefined,
       q.environmentId ? exists(this.db.select().from(snippetEnvironments).where(and(eq(snippetEnvironments.snippetId, snippets.id), eq(snippetEnvironments.environmentId, q.environmentId)))) : undefined,
@@ -55,10 +57,12 @@ export class SnippetsService {
 
   async create(dto: CreateSnippetDto, author: string) {
     const id = await this.db.transaction(async (tx) => {
+      // τα customerIds/environmentIds δεν ειναι στηλες, τα βγαζουμε εξω πριν το insert αλιως σκαει
       const { customerIds, environmentIds, ...fields } = dto;
       const [s] = await tx.insert(snippets).values(fields).returning();
       await setLinks(tx, snippetCustomers, snippetCustomers.snippetId, s.id, 'customerId', 'snippetId', customerIds);
       await setLinks(tx, snippetEnvironments, snippetEnvironments.snippetId, s.id, 'environmentId', 'snippetId', environmentIds);
+      // στο create δεν ζηταμε reason για τα snippets
       await this.changes.log({ entityType: 'Snippet', entityId: s.id, action: 'create', author }, tx);
       return s.id;
     });
