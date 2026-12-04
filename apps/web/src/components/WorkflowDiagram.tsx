@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { ElkExtendedEdge, ElkNode, ElkPort } from 'elkjs/lib/elk-api';
 import type { WorkflowGraph } from '../api/types';
-import { ErrorState, IconButton, Loading } from './ui';
+import { Link } from 'react-router-dom';
+import { ErrorState, Icon, IconButton, Loading } from './ui';
 
 export type StepPosition = { stepId: number; x: number; y: number };
 
@@ -34,7 +35,7 @@ interface LaidNode {
   w: number;
   h: number;
   /** Ετικέτες rulesets δίπλα στο βήμα (θέση από το ELK, σχετική με το canvas) */
-  tags?: { names: string[]; more: number; x: number; y: number; w: number; h: number };
+  tags?: { items: { id: number; name: string }[]; more: number; x: number; y: number; w: number; h: number };
 }
 interface LaidEdge {
   id: number;
@@ -66,14 +67,15 @@ const TAG_H = 22;
 const TAG_GAP = 4;
 const TAG_PAD_X = 9;
 const TAG_MAX = 3; // περισσότερα → «+N ακόμα»
+const SHOW_RULESETS_KEY = 'wf.showRulesets';
 
-function tagsOf(names: string[]) {
-  const shown = names.slice(0, TAG_MAX);
-  const more = names.length - shown.length;
-  const texts = more > 0 ? [...shown, `+${more} ακόμα`] : shown;
+function tagsOf(rulesets: { id: number; name: string }[]) {
+  const shown = rulesets.slice(0, TAG_MAX);
+  const more = rulesets.length - shown.length;
+  const texts = more > 0 ? [...shown.map((r) => r.name), `+${more} ακόμα`] : shown.map((r) => r.name);
   const w = Math.ceil(Math.max(...texts.map((t) => textWidth(t, TAG_FONT))) + TAG_PAD_X * 2 + 2);
   const h = texts.length * TAG_H + (texts.length - 1) * TAG_GAP;
-  return { names: shown, more, w, h };
+  return { items: shown.map((r) => ({ id: r.id, name: r.name })), more, w, h };
 }
 
 let canvas: HTMLCanvasElement | null = null;
@@ -165,7 +167,7 @@ async function computeLayout(graph: WorkflowGraph, direction: Direction): Promis
     const node: ElkNode = { id: `n${n.id}`, width: w, height: h };
     // Τα rulesets ως εξωτερική ετικέτα του κόμβου: το ELK κρατάει χώρο γι' αυτήν ώστε να μην πέφτει πάνω σε βέλη/βήματα.
     if (n.rulesets.length) {
-      const t = tagsOf(n.rulesets.map((r) => r.name));
+      const t = tagsOf(n.rulesets);
       node.labels = [{ id: `t${n.id}`, text: 'rulesets', width: t.w, height: t.h }];
       node.layoutOptions = {
         // κάθετη ροή → δεξιά του βήματος· οριζόντια ροή → από κάτω (δεξιά θα έπεφτε πάνω στα βέλη)
@@ -239,7 +241,7 @@ async function computeLayout(graph: WorkflowGraph, direction: Direction): Promis
       const x = c.x ?? 0;
       const y = c.y ?? 0;
       const l = c.labels?.[0];
-      const t = n.rulesets.length ? tagsOf(n.rulesets.map((r) => r.name)) : null;
+      const t = n.rulesets.length ? tagsOf(n.rulesets) : null;
       return {
         id,
         name: n.name,
@@ -402,6 +404,7 @@ export function WorkflowDiagram({
   onResetLayout,
   onNodeMenu,
   onConnect,
+  rulesetHref,
 }: {
   graph: WorkflowGraph;
   selectedId: number | null;
@@ -414,7 +417,17 @@ export function WorkflowDiagram({
   onNodeMenu?: (id: number, at: { x: number; y: number }) => void;
   /** Αν δοθεί, κάθε βήμα έχει τελείες στις πλευρές του: σέρνεις από αυτές σε άλλο βήμα για νέα μετάβαση. */
   onConnect?: (fromStepId: number, toStepId: number) => void;
+  /** Link για κάθε ruleset ετικέτα (κλικ → σελίδα του ruleset). Χωρίς αυτό, κλικ = επιλογή του βήματος. */
+  rulesetHref?: (rulesetId: number) => string;
 }) {
+  // Rulesets δίπλα στα βήματα: κρυμμένα εξ ορισμού, η επιλογή θυμάται στον browser.
+  // Ο χώρος τους κρατιέται πάντα στη διάταξη (ELK), οπότε η εναλλαγή δεν μετακινεί βήματα ή βέλη.
+  const [showRulesets, setShowRulesets] = useState(() => localStorage.getItem(SHOW_RULESETS_KEY) === '1');
+  const toggleRulesets = () =>
+    setShowRulesets((v) => {
+      localStorage.setItem(SHOW_RULESETS_KEY, v ? '0' : '1');
+      return !v;
+    });
   const [layouts, setLayouts] = useState<Record<Direction, Layout> | null>(null);
   // θέσεις που αφήσαμε με το ποντίκι και δεν έχουν έρθει ακόμα πίσω από τον server
   const [local, setLocal] = useState<Map<number, Point>>(new Map());
@@ -648,6 +661,11 @@ export function WorkflowDiagram({
                 </svg>
               )}
               {n.notes && <span className="wf-node-note" aria-label="Έχει σημειώσεις" />}
+              {!showRulesets && n.rulesetCount > 0 && (
+                <span className="wf-node-count" title={`${n.rulesetCount} ruleset${n.rulesetCount > 1 ? 's' : ''}`}>
+                  {n.rulesetCount}
+                </span>
+              )}
               {onConnect &&
                 SIDES.map((side) => (
                   <span
@@ -667,32 +685,57 @@ export function WorkflowDiagram({
           );
         })}
 
-        {/* Rulesets δίπλα σε κάθε status — κλικ = επιλογή του βήματος (ανοίγει το panel με τα rules) */}
-        {layout.nodes.map(
-          (n) =>
-            n.tags && (
-              <div
-                key={`t${n.id}`}
-                className={`wf-tags${selectedId !== null && selectedId !== n.id ? ' dim' : ''}`}
-                style={{ left: n.tags.x, top: n.tags.y, width: n.tags.w, height: n.tags.h }}
-                onClick={(ev) => {
-                  ev.stopPropagation();
-                  onSelect(n.id);
-                }}
-              >
-                {n.tags.names.map((name) => (
-                  <span key={name} className="wf-tag" title={`Ruleset: ${name}`}>
-                    {name}
-                  </span>
-                ))}
-                {n.tags.more > 0 && <span className="wf-tag wf-tag-more">+{n.tags.more} ακόμα</span>}
-              </div>
-            ),
-        )}
+        {/* Rulesets δίπλα σε κάθε status (overlay — δεν αλλάζει το μέγεθος του βήματος).
+            Κλικ σε ruleset → η σελίδα του· «+N ακόμα» ή κενό σημείο → επιλογή του βήματος. */}
+        {showRulesets &&
+          layout.nodes.map(
+            (n) =>
+              n.tags && (
+                <div
+                  key={`t${n.id}`}
+                  className={`wf-tags${selectedId !== null && selectedId !== n.id ? ' dim' : ''}`}
+                  style={{ left: n.tags.x, top: n.tags.y, width: n.tags.w, height: n.tags.h }}
+                  onClick={(ev) => {
+                    ev.stopPropagation();
+                    onSelect(n.id);
+                  }}
+                >
+                  {n.tags.items.map((r) =>
+                    rulesetHref ? (
+                      <Link
+                        key={r.id}
+                        to={rulesetHref(r.id)}
+                        className="wf-tag"
+                        title={`Ruleset: ${r.name}`}
+                        onClick={(ev) => ev.stopPropagation()}
+                      >
+                        {r.name}
+                      </Link>
+                    ) : (
+                      <span key={r.id} className="wf-tag" title={`Ruleset: ${r.name}`}>
+                        {r.name}
+                      </span>
+                    ),
+                  )}
+                  {n.tags.more > 0 && <span className="wf-tag wf-tag-more">+{n.tags.more} ακόμα</span>}
+                </div>
+              ),
+          )}
       </div>
       </div>
       </div>
       <div className="wf-zoom">
+        {layout.nodes.some((n) => n.rulesetCount > 0) && (
+          <button
+            type="button"
+            className={`wf-zoom-value wf-toggle${showRulesets ? ' active' : ''}`}
+            aria-pressed={showRulesets}
+            onClick={toggleRulesets}
+          >
+            <Icon name="eye" size={14} />
+            {showRulesets ? 'Απόκρυψη Rulesets' : 'Εμφάνιση Rulesets'}
+          </button>
+        )}
         <IconButton icon="minus" label="Σμίκρυνση" disabled={scale <= MIN_ZOOM} onClick={() => step(-1)} />
         <button type="button" className="wf-zoom-value" title="Προσαρμογή στο πλάτος" onClick={() => setZoom(null)}>
           {Math.round(scale * 100)}%

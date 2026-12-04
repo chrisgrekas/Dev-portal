@@ -5,11 +5,10 @@ import { api } from '../../api/client';
 import type { CustomerRef, Rule, RuleAction, RuleVersion } from '../../api/types';
 import { ActionsField } from '../../components/actions/ActionEditor';
 import { VersionDiff } from '../../components/actions/ActionsDiff';
-import { CodeEditor } from '../../components/Code';
 import { CustomersField, EnvironmentsField } from '../../components/Pickers';
 import { Sheet } from '../../components/Sheet';
-import { Field, Icon, Segmented } from '../../components/ui';
-import { sameContent } from '../../lib/actions';
+import { Badge, Field, Segmented } from '../../components/ui';
+import { BRANCH_META, BRANCHES, inBranch, joinBranches, sameContent } from '../../lib/actions';
 
 type Draft = { code: string; triggerCondition: string; actions: RuleAction[] };
 
@@ -23,11 +22,10 @@ const draftFrom = (v?: RuleVersion | null): Draft => ({
 const draftBody = (d: Draft) => ({ code: d.code, triggerCondition: d.triggerCondition, actions: d.actions });
 
 /**
- * Περιεχόμενο έκδοσης: Trigger / Condition, Ενέργειες (Action Cards) και προαιρετικός ελεύθερος κώδικας.
- * Παλιά rules με μόνο κώδικα δείχνουν τον editor κώδικα ανοιχτό, όπως πριν.
+ * Περιεχόμενο έκδοσης: Trigger / Condition και Ενέργειες (Action Cards).
+ * Ο ελεύθερος κώδικας δεν επεξεργάζεται πια από τη φόρμα· ο κώδικας παλιών εκδόσεων περνάει αμετάβλητος στη νέα.
  */
 function VersionContentFields({ value, onChange, customerIds }: { value: Draft; onChange: (d: Draft) => void; customerIds?: number[] }) {
-  const [showCode, setShowCode] = useState(Boolean(value.code) || value.actions.length === 0);
   const set = (patch: Partial<Draft>) => onChange({ ...value, ...patch });
   return (
     <>
@@ -40,19 +38,28 @@ function VersionContentFields({ value, onChange, customerIds }: { value: Draft; 
           onChange={(e) => set({ triggerCondition: e.target.value })}
         />
       </Field>
-      <Field label="Ενέργειες" hint="Με σειρά εκτέλεσης. Νέος τύπος; Γράψε το όνομά του στο «Προσθήκη ενέργειας».">
-        <ActionsField value={value.actions} onChange={(actions) => set({ actions })} customerIds={customerIds} />
-      </Field>
-      {showCode ? (
-        <Field label={value.actions.length ? 'Κώδικας (προαιρετικό)' : 'Κώδικας'} htmlFor="rule-code">
-          <CodeEditor id="rule-code" value={value.code} onChange={(code) => set({ code })} minRows={value.actions.length ? 6 : 12} />
-        </Field>
-      ) : (
-        <button type="button" className="link-btn add-code" onClick={() => setShowCode(true)}>
-          <Icon name="plus" size={13} />
-          Ελεύθερος κώδικας
-        </button>
-      )}
+      {/* Δύο κλάδοι με τον ίδιο editor. Το draft μένει μία λίστα (πρώτα pass, μετά fail) με branch σε κάθε ενέργεια. */}
+      {BRANCHES.map((b) => {
+        const list = inBranch(value.actions, b);
+        const meta = BRANCH_META[b];
+        return (
+          <div key={b} className={`field branch-field branch-${b}${list.length ? '' : ' empty'}`}>
+            <div className="branch-head">
+              <Badge tone={meta.tone}>{meta.tag}</Badge>
+              <span className="field-label">Ενέργειες — {meta.title}</span>
+              {b === 'fail' && <span className="branch-optional">προαιρετικό</span>}
+            </div>
+            <ActionsField
+              value={list}
+              onChange={(next) =>
+                set({ actions: b === 'pass' ? joinBranches(next, inBranch(value.actions, 'fail')) : joinBranches(inBranch(value.actions, 'pass'), next) })
+              }
+              customerIds={customerIds}
+            />
+            {b === 'pass' && <div className="field-hint">Με σειρά εκτέλεσης. Νέος τύπος; Γράψε το όνομά του στο «Προσθήκη ενέργειας».</div>}
+          </div>
+        );
+      })}
     </>
   );
 }

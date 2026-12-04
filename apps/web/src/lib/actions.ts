@@ -1,5 +1,5 @@
 import { api } from '../api/client';
-import type { ActionLayout, ActionType, Rule, RuleAction, RuleListItem, RuleVersion } from '../api/types';
+import type { ActionLayout, ActionType, Rule, RuleAction, RuleBranch, RuleListItem, RuleVersion } from '../api/types';
 
 export const LAYOUT_LABEL: Record<ActionLayout, string> = {
   http: 'HTTP Call',
@@ -39,17 +39,34 @@ export function newAction(type: Pick<ActionType, 'name' | 'layout'>): RuleAction
 }
 
 const ACTION_KEYS: (keyof RuleAction)[] = [
-  'id', 'typeName', 'layout', 'title', 'method', 'url', 'headers', 'request', 'response',
+  'id', 'branch', 'typeName', 'layout', 'title', 'method', 'url', 'headers', 'request', 'response',
   'content', 'targetRuleId', 'targetRuleName', 'statusName', 'conditionNote',
 ];
 
-/** Ίδια κανονικοποίηση με τον server: σταθερή σειρά, χωρίς κενά πεδία. */
+// ---------- Κλάδοι PASS / FAIL ----------
+export const BRANCHES: RuleBranch[] = ['pass', 'fail'];
+export const BRANCH_META: Record<RuleBranch, { tag: string; title: string; tone: 'green' | 'red' }> = {
+  pass: { tag: 'PASS', title: 'Όταν καλύπτονται τα κριτήρια', tone: 'green' },
+  fail: { tag: 'FAIL', title: 'Όταν ΔΕΝ καλύπτονται τα κριτήρια', tone: 'red' },
+};
+export const branchOf = (a: Pick<RuleAction, 'branch'>): RuleBranch => a.branch ?? 'pass';
+export const inBranch = (actions: RuleAction[] | null | undefined, b: RuleBranch) => (actions ?? []).filter((a) => branchOf(a) === b);
+/** Οι δύο λίστες της φόρμας -> μία (πρώτα pass, μετά fail), με ρητό branch σε κάθε ενέργεια. */
+export const joinBranches = (pass: RuleAction[], fail: RuleAction[]): RuleAction[] => [
+  ...pass.map((a) => ({ ...a, branch: 'pass' as const })),
+  ...fail.map((a) => ({ ...a, branch: 'fail' as const })),
+];
+
+/**
+ * Ίδια κανονικοποίηση με τον server: σταθερή σειρά πεδίων, χωρίς κενά πεδία, πρώτα τα pass και μετά τα fail,
+ * και branch μόνο στα fail (όπως αποθηκεύεται).
+ */
 export function canonicalActions(actions: RuleAction[] | null | undefined): RuleAction[] | null {
   if (!actions?.length) return null;
-  return actions.map((a) => {
+  return [...inBranch(actions, 'pass'), ...inBranch(actions, 'fail')].map((a) => {
     const out: Record<string, unknown> = {};
     for (const k of ACTION_KEYS) {
-      const v = a[k];
+      const v = k === 'branch' ? (branchOf(a) === 'fail' ? 'fail' : undefined) : a[k];
       if (v === undefined || v === null || (typeof v === 'string' && v.trim() === '')) continue;
       out[k] = v;
     }

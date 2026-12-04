@@ -39,6 +39,12 @@ const PATHS = {
   arrow: <path d="M5 12h14m-5-5 5 5-5 5" />,
   loop: <path d="M9 14 4.5 9.5 9 5m-4.5 4.5H15a4.5 4.5 0 0 1 0 9h-2.5" />,
   trash: <path d="M5 7h14M10 4h4M7 7l1 12.5a1.5 1.5 0 0 0 1.5 1.5h5a1.5 1.5 0 0 0 1.5-1.5L17 7" />,
+  eye: (
+    <>
+      <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+      <circle cx="12" cy="12" r="2.75" />
+    </>
+  ),
   flow: (
     <>
       <rect x="4" y="4" width="7" height="5" rx="1.5" />
@@ -138,7 +144,7 @@ export function Section({ title, actions, children }: { title?: ReactNode; actio
   );
 }
 
-export function Badge({ children, tone = 'neutral' }: { children: ReactNode; tone?: 'neutral' | 'accent' | 'green' | 'orange' }) {
+export function Badge({ children, tone = 'neutral' }: { children: ReactNode; tone?: 'neutral' | 'accent' | 'green' | 'orange' | 'red' }) {
   return <span className={`badge badge-${tone}`}>{children}</span>;
 }
 

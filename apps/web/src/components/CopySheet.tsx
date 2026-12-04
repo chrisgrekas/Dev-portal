@@ -10,7 +10,18 @@ import { Field } from './ui';
  * Αντιγραφή rule ή ruleset με νέο όνομα. Μετά ανοίγει το αντίγραφο, για να αλλάξεις ό,τι διαφέρει
  * (στο rule: «Νέα έκδοση» για τα actions· στο ruleset: «Επεξεργασία» για rules/βήματα).
  */
-export function CopySheet({ kind, source, onClose }: { kind: 'rule' | 'ruleset'; source: { id: number; name: string }; onClose: () => void }) {
+export function CopySheet({
+  kind,
+  source,
+  linkTo,
+  onClose,
+}: {
+  kind: 'rule' | 'ruleset';
+  source: { id: number; name: string };
+  /** Πώς γίνεται το link προς το αντίγραφο (π.χ. με ?c=πελάτης από τη σελίδα πελάτη). */
+  linkTo?: (path: string) => string;
+  onClose: () => void;
+}) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const ctx = useCustomerContext();
@@ -21,7 +32,7 @@ export function CopySheet({ kind, source, onClose }: { kind: 'rule' | 'ruleset';
     mutationFn: () => api<{ id: number }>(`${base}/${source.id}/copy`, { method: 'POST', body: { name: name.trim() } }),
     onSuccess: (copy) => {
       qc.invalidateQueries({ queryKey: [kind === 'rule' ? 'rules' : 'rulesets'] });
-      navigate(ctx.link(`${base}/${copy.id}`));
+      navigate((linkTo ?? ctx.link)(`${base}/${copy.id}`));
       onClose();
     },
   });

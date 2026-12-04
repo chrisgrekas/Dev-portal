@@ -2,7 +2,7 @@
 // αν μεγαλωσει να το σπασουμε σε αρχεια οπως τα rules
 import { Body, Controller, Get, Injectable, Module, NotFoundException, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiCookieAuth, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
-import { ArrayUnique, IsArray, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import { ArrayUnique, IsArray, IsBoolean, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 import { and, asc, eq, exists, ilike, or, sql } from 'drizzle-orm';
 import { InjectDb } from '../db/db.module';
 import type { DB } from '../db/client';
@@ -18,22 +18,57 @@ import { CopyDto } from '../rules/rules.dto';
 // π.χ. '   ' γινεται null, 'abc' μενει 'abc', και αν δεν σταλθηκε καθολου μενει undefined (δεν το αγγιζουμε)
 const blankToNull = (v?: string) => (v === undefined ? undefined : v.trim() || null);
 
+// Τα πεδία της φόρμας «Set of rules» του myClaim — ίδια στο create και στο update.
+// Όλα ελεύθερο κείμενο όπως γράφονται στο myClaim (κενό → null).
+const text = (description: string) => (target: object, key: string) => {
+  ApiPropertyOptional({ description })(target, key);
+  IsOptional()(target, key);
+  IsString()(target, key);
+  MaxLength(MAX.short)(target, key);
+};
+class RulesetSettingsDto {
+  @text('Network, π.χ. «DAT Hellas»') network?: string;
+  @text('Trigger, π.χ. «triggered by an event»') triggerType?: string;
+  @text('Moment, π.χ. «before the action»') moment?: string;
+  @text('Valid for, π.χ. «me»') validFor?: string;
+  @text('Rule set library, π.χ. «Basic»') library?: string;
+  @text('Workflows, π.χ. «Apply to all workflows»') workflows?: string;
+  @text('Triggering roles, π.χ. «All available roles»') triggeringRoles?: string;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() clearTrafficLight?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() relevantForInvoicing?: boolean;
+  @ApiPropertyOptional({ description: 'Το status / event τρέχει αυτόματα' }) @IsOptional() @IsBoolean() automatic?: boolean;
+  @ApiPropertyOptional({ description: 'Apply the set of rules only if the order has a valid status' })
+  @IsOptional() @IsBoolean() applyOnlyOnValidStatus?: boolean;
+}
+
+/** Τα settings όπως μπαίνουν στη βάση: μόνο όσα στάλθηκαν, κενά κείμενα → null. */
+const settingsValues = (d: RulesetSettingsDto) => {
+  const v = {
+    network: blankToNull(d.network), triggerType: blankToNull(d.triggerType), moment: blankToNull(d.moment),
+    validFor: blankToNull(d.validFor), library: blankToNull(d.library), workflows: blankToNull(d.workflows),
+    triggeringRoles: blankToNull(d.triggeringRoles),
+    clearTrafficLight: d.clearTrafficLight, relevantForInvoicing: d.relevantForInvoicing, automatic: d.automatic,
+    applyOnlyOnValidStatus: d.applyOnlyOnValidStatus,
+  };
+  return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined)) as Partial<typeof v>;
+};
+
 // ενα ruleset μπορει να τρεχει σε βηματα workflow Η απευθειας σε πελατες (η και στα δυο)
-class CreateRulesetDto {
+class CreateRulesetDto extends RulesetSettingsDto {
   @ApiProperty() @IsString() @MaxLength(MAX.short) @IsNotEmpty() name: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.text) description?: string;
-  @ApiPropertyOptional({ description: 'Πότε τρέχει, αν όχι (μόνο) σε βήμα workflow — π.χ. «Εκχώρηση συνεργάτη»' })
+  @ApiPropertyOptional({ description: 'Event που το κάνει trigger (ελεύθερο κείμενο) — π.χ. «onUpload»' })
   @IsOptional() @IsString() @MaxLength(MAX.text) trigger?: string;
   @ApiPropertyOptional({ type: [Number], description: 'Πελάτες που έχουν το ruleset απευθείας' })
   @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) customerIds?: number[];
-  @ApiPropertyOptional({ type: [Number], description: 'Βήματα workflow όπου τρέχει' })
+  @ApiPropertyOptional({ type: [Number], description: 'Workflow statuses (βήματα) όπου τρέχει — σύνδεση με το workflow' })
   @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) stepIds?: number[];
   @ApiPropertyOptional({ type: [Number], description: 'Rules με τη σειρά εκτέλεσης' })
   // η σειρα στον πινακα ειναι και η σειρα εκτελεσης! το πρωτο τρεχει πρωτο
   @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) ruleIds?: number[];
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.text) reason?: string;
 }
-class UpdateRulesetDto {
+class UpdateRulesetDto extends RulesetSettingsDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.short) @IsNotEmpty() name?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.text) description?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.text) trigger?: string;
@@ -104,7 +139,7 @@ export class RulesetsService {
     const id = await this.db.transaction(async (tx) => {
       const [rs] = await tx.insert(rulesets)
         // το ?? null ειναι γιατι στο create δεν θελουμε undefined, θελουμε null στην βαση
-        .values({ name: dto.name, description: dto.description, trigger: blankToNull(dto.trigger) ?? null }).returning();
+        .values({ ...settingsValues(dto), name: dto.name, description: dto.description, trigger: blankToNull(dto.trigger) ?? null }).returning();
       await setLinks(tx, rulesetSteps, rulesetSteps.rulesetId, rs.id, 'stepId', 'rulesetId', dto.stepIds);
       await setLinks(tx, rulesetCustomers, rulesetCustomers.rulesetId, rs.id, 'customerId', 'rulesetId', dto.customerIds);
       await this.setRules(tx, rs.id, dto.ruleIds);
@@ -122,7 +157,13 @@ export class RulesetsService {
     const src = await this.get(id);
     const reason = `Αντιγραφή από «${src.name}» (#${src.id})`;
     const newId = await this.db.transaction(async (tx) => {
-      const [rs] = await tx.insert(rulesets).values({ name: name.trim(), description: src.description, trigger: src.trigger }).returning();
+      const [rs] = await tx.insert(rulesets).values({
+        name: name.trim(), description: src.description, trigger: src.trigger,
+        network: src.network, triggerType: src.triggerType, moment: src.moment, validFor: src.validFor, library: src.library,
+        workflows: src.workflows, triggeringRoles: src.triggeringRoles,
+        clearTrafficLight: src.clearTrafficLight, relevantForInvoicing: src.relevantForInvoicing, automatic: src.automatic,
+        applyOnlyOnValidStatus: src.applyOnlyOnValidStatus,
+      }).returning();
       await setLinks(tx, rulesetCustomers, rulesetCustomers.rulesetId, rs.id, 'customerId', 'rulesetId', src.customers.map((c) => c.id));
       await this.setRules(tx, rs.id, src.rules.map((r) => r.id));
       await this.changes.log({ entityType: 'Ruleset', entityId: rs.id, action: 'create', reason, author }, tx);
@@ -133,10 +174,10 @@ export class RulesetsService {
 
   async update(id: number, dto: UpdateRulesetDto, author: string) {
     await this.db.transaction(async (tx) => {
-      const { reason, stepIds, ruleIds, customerIds, trigger, ...fields } = dto;
+      const { reason, stepIds, ruleIds, customerIds, trigger, name, description } = dto;
       const res = await tx.update(rulesets)
         // το trigger το βαζουμε μονο αν σταλθηκε, αλιως θα το σβηναμε καθε φορα
-        .set({ ...fields, ...(trigger !== undefined ? { trigger: blankToNull(trigger) } : {}), updatedAt: new Date() })
+        .set({ ...settingsValues(dto), name, description, ...(trigger !== undefined ? { trigger: blankToNull(trigger) } : {}), updatedAt: new Date() })
         .where(eq(rulesets.id, id)).returning({ id: rulesets.id });
       if (!res.length) throw new NotFoundException(`Ruleset ${id} not found`);
       await setLinks(tx, rulesetSteps, rulesetSteps.rulesetId, id, 'stepId', 'rulesetId', stepIds);

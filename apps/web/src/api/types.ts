@@ -26,7 +26,20 @@ export interface Customer {
   gitUrl: string | null;
   createdAt: string;
 }
+/** Η περιγραφή (markdown) έρχεται μόνο στο GET /customers/:n, όχι στη λίστα. */
+export interface CustomerDescription {
+  description: string | null;
+  descriptionUpdatedAt: string | null;
+  descriptionUpdatedBy: string | null;
+}
 export type CustomerRef = Pick<Customer, 'id' | 'name' | 'customerNumber'>;
+
+/** Προϊόν (κοινή λίστα, creatable). Ο πελάτης έχει όσα του έχουν ανατεθεί. */
+export interface Product {
+  id: number;
+  name: string;
+  createdAt?: string;
+}
 
 export interface Environment {
   id: number;
@@ -53,8 +66,12 @@ export interface ActionType {
   createdAt: string;
 }
 
+/** pass = όταν καλύπτονται τα κριτήρια (trigger), fail = όταν όχι */
+export type RuleBranch = 'pass' | 'fail';
 export interface RuleAction {
   id: string;
+  /** Το API το επιστρέφει πάντα· λείπει μόνο σε ενέργειες που μόλις φτιάχτηκαν στη φόρμα (= pass). */
+  branch?: RuleBranch;
   typeName: string;
   layout: ActionLayout;
   title?: string;
@@ -97,12 +114,14 @@ export interface Rule {
   rulesets: { id: number; name: string }[];
   currentVersion: RuleVersion | null;
   /** Rules που καλεί αυτό (Apply Rule στη νεότερη έκδοσή του) */
-  calls: RuleRef[];
+  calls: RuleChainRef[];
   /** Rules που καλούν αυτό στη νεότερη έκδοσή τους */
-  calledBy: RuleRef[];
+  calledBy: RuleChainRef[];
 }
 
 export type RuleRef = { id: number; name: string };
+/** Στην αλυσίδα εκτέλεσης: και από ποιον κλάδο γίνεται η κλήση (['fail'] = μόνο όταν ΔΕΝ καλύπτονται τα κριτήρια). */
+export type RuleChainRef = RuleRef & { branches: RuleBranch[] };
 
 export interface Ruleset {
   id: number;
@@ -110,6 +129,20 @@ export interface Ruleset {
   description: string | null;
   /** Πότε τρέχει, αν όχι (μόνο) σε βήμα workflow — π.χ. «Εκχώρηση συνεργάτη» */
   trigger: string | null;
+  // ---- Πεδία της φόρμας «Set of rules» του myClaim — ελεύθερο κείμενο ----
+  network: string | null;
+  triggerType: string | null;
+  moment: string | null;
+  validFor: string | null;
+  library: string | null;
+  workflows: string | null;
+  triggeringRoles: string | null;
+  clearTrafficLight: boolean;
+  relevantForInvoicing: boolean;
+  /** Το status / event (trigger) τρέχει αυτόματα */
+  automatic: boolean;
+  /** «Apply the set of rules only if the order has a valid status» */
+  applyOnlyOnValidStatus: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -219,7 +252,12 @@ export interface WorkflowGraph {
     y: number | null;
     shape: StepShape | null;
     color: StepColor | null;
-    rulesets: { id: number; name: string; rules: { id: number; name: string; description: string | null; order: number }[] }[];
+    rulesets: {
+      id: number;
+      name: string;
+      applyOnlyOnValidStatus: boolean;
+      rules: { id: number; name: string; description: string | null; order: number }[];
+    }[];
   }[];
   edges: { id: number; source: number; target: number; label: string | null }[];
 }
@@ -241,8 +279,10 @@ export interface AssociatedCustomer {
   name: string | null;
   type: CustomerType | null;
 }
-export interface CustomerOverview extends Customer {
+export interface CustomerOverview extends Customer, CustomerDescription {
   associated: AssociatedCustomer[];
+  /** αλφαβητικά */
+  products: Product[];
   workflows: Pick<Workflow, 'id' | 'name' | 'description' | 'trigger' | 'environmentId' | 'updatedAt'>[];
   rules: (RuleListItem & { environmentIds: number[] })[];
   rulesets: {

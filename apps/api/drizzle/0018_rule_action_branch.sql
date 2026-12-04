@@ -1,0 +1,3 @@
+-- Κλάδοι ενεργειών (pass/fail) μέσα στο jsonb των εκδόσεων. Δεν αλλάζουν δεδομένα: οι παλιές ενέργειες δεν έχουν
+-- branch (= pass). Η προσθήκη constraint δεν ενεργοποιεί το trigger immutability· η Postgres απλώς ελέγχει τις υπάρχουσες γραμμές.
+ALTER TABLE "rule_versions" ADD CONSTRAINT "rule_actions_branch_valid" CHECK ("rule_versions"."actions" is null or not jsonb_path_exists("rule_versions"."actions", '$[*] ? (exists(@.branch) && @.branch != "pass" && @.branch != "fail")'));

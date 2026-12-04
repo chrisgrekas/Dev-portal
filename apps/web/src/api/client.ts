@@ -32,14 +32,16 @@ export async function api<T>(
   }
 
   const headers: Record<string, string> = { Accept: 'application/json' };
-  if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+  // FormData (ανέβασμα αρχείου): το Content-Type με το boundary το βάζει μόνος του ο browser
+  const isForm = opts.body instanceof FormData;
+  if (opts.body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
 
   let res: Response;
   try {
     res = await fetch(url, {
       method: opts.method ?? 'GET',
       headers,
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      body: isForm ? (opts.body as FormData) : opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
       credentials: 'include', // στέλνει το session cookie και όταν το API είναι σε άλλο origin (VITE_API_URL)
     });
   } catch {
@@ -77,7 +79,8 @@ const KNOWN: Record<string, string> = {
   'Customer number already exists': 'Υπάρχει ήδη πελάτης με αυτόν τον αριθμό.',
   'Environment already exists': 'Το περιβάλλον υπάρχει ήδη.',
   'Both steps must belong to this workflow': 'Και τα δύο βήματα πρέπει να ανήκουν σε αυτό το workflow.',
-  'customerNumber must be exactly 7 digits': 'Ο αριθμός πελάτη πρέπει να έχει ακριβώς 7 ψηφία.',};
+  'customerNumber must be exactly 7 digits': 'Ο αριθμός πελάτη πρέπει να έχει ακριβώς 7 ψηφία.',
+  'File too large': 'Το αρχείο ξεπερνά τα 5MB.',};
 
 /** Μήνυμα σφάλματος για τον χρήστη, στα ελληνικά όπου γίνεται. */
 export function errorMessage(e: unknown): string {

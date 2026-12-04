@@ -16,6 +16,7 @@ export const ENTITY_LABEL: Record<string, string> = {
   WikiArticle: 'Άρθρο wiki',
   WikiField: 'Πεδίο wiki',
   CustomerRequest: 'Αίτημα πελάτη',
+  Product: 'Προϊόν',
 };
 
 export const ENTITY_ROUTE: Record<string, string> = {
@@ -35,5 +36,9 @@ export function describeAction(action: string) {
   const step = /^(add|update|delete) step "(.*)"$/.exec(action);
   if (step) return `${{ add: 'Νέο βήμα', update: 'Αλλαγή βήματος', delete: 'Διαγραφή βήματος' }[step[1]]} «${step[2]}»`;
   if (action.startsWith('add transition')) return 'Νέα μετάβαση';
+  if (action === 'description update') return 'Αλλαγή περιγραφής';
+  if (action === 'description clear') return 'Διαγραφή περιγραφής';
+  const product = /^product (add|remove) "(.*)"$/.exec(action);
+  if (product) return `${product[1] === 'add' ? 'Προσθήκη' : 'Αφαίρεση'} προϊόντος «${product[2]}»`;
   return action;
 }

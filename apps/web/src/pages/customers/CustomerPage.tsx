@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useState } from 'react';
+import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { api } from '../../api/client';
@@ -7,7 +7,9 @@ import type { AssociatedCustomer, CustomerHistoryEntry, CustomerOverview, Custom
 import { useAuth } from '../../auth/AuthContext';
 import { CopyIcon, useCopy } from '../../components/Code';
 import { CustomerSheet, DeleteCustomerSheet } from '../../components/CustomerSheet';
-import { Badge, Button, Empty, ErrorState, Icon, Loading, Pagination, Resource, SearchField, Segmented } from '../../components/ui';
+import { Badge, Button, Empty, ErrorState, Icon, IconButton, Loading, Pagination, Resource, SearchField, Segmented } from '../../components/ui';
+import { CopySheet } from '../../components/CopySheet';
+import { ProductsPopover } from '../../components/ProductsPopover';
 import { count, CUSTOMER_TYPE_LABEL, dayKey, formatDateTime, formatDay, formatTime, timeAgo } from '../../lib/format';
 import { describeAction, ENTITY_LABEL, ENTITY_ROUTE, parseStatusAction } from '../../lib/history';
 import { CUSTOMER_NUMBER_RE, pushRecent } from '../../lib/customer';
@@ -17,10 +19,13 @@ import { NewRuleSheet } from '../rules/RuleSheets';
 import { RulesetSheet } from '../rulesets/RulesetSheet';
 import { WorkflowSheet } from '../workflows/WorkflowSheets';
 import { RequestSheet, RequestStatusControl, RequestWorkflowSheet } from './RequestSheets';
+import { CustomerDescription } from './CustomerDescription';
 
-type Tab = 'workflows' | 'rules' | 'rulesets' | 'requests' | 'history';
-const TABS: Tab[] = ['workflows', 'rules', 'rulesets', 'requests', 'history'];
+type Tab = 'description' | 'workflows' | 'rules' | 'rulesets' | 'requests' | 'history';
+// η Περιγραφη ειναι πρωτη (ειναι η συνοψη), αλλα η προεπιλογη μενει τα Workflows ωστε τα παλια links να μην αλλαζουν
+const TABS: Tab[] = ['description', 'workflows', 'rules', 'rulesets', 'requests', 'history'];
 const TAB_LABEL: Record<Tab, string> = {
+  description: 'Περιγραφή',
   workflows: 'Workflows',
   rules: 'Rules',
   rulesets: 'Rulesets',
@@ -116,7 +121,14 @@ function Hub({ number }: { number: string }) {
   const [historyPage, setHistoryPage] = useState(1);
   const [sheet, setSheet] = useState<null | 'create' | 'edit' | 'git' | 'delete'>(null);
   // Αίτημα που επεξεργάζεται / στο οποίο προστίθεται workflow
+  // αντιγραφη rule/ruleset κατευθειαν απο τη λιστα
+  const [copying, setCopying] = useState<null | { kind: 'rule' | 'ruleset'; source: { id: number; name: string } }>(null);
   const [requestSheet, setRequestSheet] = useState<null | { kind: 'edit' | 'workflow'; request: CustomerRequest }>(null);
+  // μη αποθηκευμενες αλλαγες στην περιγραφη: ρωταμε πριν αλλαξει tab (και χαθει ο editor)
+  const descDirty = useRef(false);
+  const onDescDirty = useCallback((d: boolean) => {
+    descDirty.current = d;
+  }, []);
 
   const setParam = (key: string, value: string | null) =>
     setParams(
@@ -181,6 +193,7 @@ function Hub({ number }: { number: string }) {
     .filter((r) => r.direct || r.usedIn.length > 0);
 
   const counts: Record<Tab, number | undefined> = {
+    description: undefined,
     workflows: workflows.length,
     rules: rules.length,
     rulesets: rulesets.length,
@@ -232,7 +245,7 @@ function Hub({ number }: { number: string }) {
         rules
           .filter((r) => match(filter, r.name, r.description, r.myclaimId))
           .map((r) => (
-            <li key={r.id}>
+            <li key={r.id} className="list-item-actions">
               <Link to={withC(`/rules/${r.id}`)} className="list-row">
                 <div className="list-main">
                   <div className="list-title mono">{r.name}</div>
@@ -246,6 +259,7 @@ function Hub({ number }: { number: string }) {
                 </div>
                 <Icon name="chevron" />
               </Link>
+              {canEdit && <IconButton icon="copy" label={`Αντιγραφή ${r.name}`} onClick={() => setCopying({ kind: 'rule', source: r })} />}
             </li>
           )),
       ) ?? empty('Κανένα rule');
@@ -259,7 +273,7 @@ function Hub({ number }: { number: string }) {
             const statuses = new Map<string, string[]>();
             r.usedIn.forEach((u) => statuses.set(u.step.name, [...(statuses.get(u.step.name) ?? []), u.workflow.name]));
             return (
-              <li key={r.id}>
+              <li key={r.id} className="list-item-actions">
                 <Link to={withC(`/rulesets/${r.id}`)} className="list-row">
                   <div className="list-main">
                     <div className="list-title mono">{r.name}</div>
@@ -280,6 +294,7 @@ function Hub({ number }: { number: string }) {
                   </div>
                   <Icon name="chevron" />
                 </Link>
+                {canEdit && <IconButton icon="copy" label={`Αντιγραφή ${r.name}`} onClick={() => setCopying({ kind: 'ruleset', source: r })} />}
               </li>
             );
           }),
@@ -351,6 +366,8 @@ function Hub({ number }: { number: string }) {
         }}
       </Resource>
     );
+  } else if (tab === 'description') {
+    body = <CustomerDescription customer={c} canEdit={canEdit} onDirtyChange={onDescDirty} />;
   } else {
     body = <HistoryList query={history} onPage={setHistoryPage} page={historyPage} withC={withC} />;
   }
@@ -368,6 +385,7 @@ function Hub({ number }: { number: string }) {
           <div className="hub-badges">
             <NumberBadge value={c.customerNumber} />
             {c.type && <Badge tone="accent">{CUSTOMER_TYPE_LABEL[c.type]}</Badge>}
+            <ProductsPopover customerNumber={c.customerNumber} assigned={c.products} canEdit={canEdit} />
             {c.gitUrl ? (
               <GitPill url={c.gitUrl} />
             ) : (
@@ -424,7 +442,10 @@ function Hub({ number }: { number: string }) {
         <Segmented
           label="Ενότητα"
           value={tab}
-          onChange={(t) => setParam('tab', t === 'workflows' ? null : t)}
+          onChange={(t) => {
+            if (t !== tab && descDirty.current && !window.confirm('Έχεις μη αποθηκευμένες αλλαγές στην περιγραφή. Να χαθούν;')) return;
+            setParam('tab', t === 'workflows' ? null : t);
+          }}
           options={TABS.map((t) => ({
             value: t,
             label: (
@@ -443,6 +464,7 @@ function Hub({ number }: { number: string }) {
 
       {sheet === 'edit' && <CustomerSheet customer={c} onClose={() => setSheet(null)} />}
       {sheet === 'git' && <CustomerSheet customer={c} focusGit onClose={() => setSheet(null)} />}
+      {copying && <CopySheet kind={copying.kind} source={copying.source} linkTo={withC} onClose={() => setCopying(null)} />}
       {sheet === 'delete' && <DeleteCustomerSheet customer={c} requestCount={counts.requests} onClose={() => setSheet(null)} />}
       {sheet === 'create' && tab === 'rules' && (
         <NewRuleSheet initialCustomers={[ref]} customerContext={c.customerNumber} onClose={() => setSheet(null)} />

@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { and, desc, eq, exists, ilike, inArray, notExists, or, sql } from 'drizzle-orm';
 import { InjectDb } from '../db/db.module';
 import type { DB } from '../db/client';
-import { RuleAction, ruleCustomers, ruleEnvironments, rules, ruleVersions } from '../db/schema';
+import { RuleAction, RuleBranch, ruleCustomers, ruleEnvironments, rules, ruleVersions } from '../db/schema';
 import { ChangeLogService } from '../common/changelog.service';
 import { ListQuery, offset } from '../common/pagination';
 import { setLinks } from '../common/links';
@@ -12,7 +12,7 @@ import { CreateRuleDto, CreateVersionDto, UpdateRuleDto } from './rules.dto';
 // με αυτη την σειρα αποθηκευονται τα πεδια καθε ενεργειας στην βαση
 // αν προσθεσεις καινουργιο πεδιο στο RuleAction ΠΡΕΠΕΙ να το βαλεις και εδω αλιως χανεται
 const ACTION_KEYS = [
-  'id', 'typeName', 'layout', 'title', 'method', 'url', 'headers', 'request', 'response',
+  'id', 'branch', 'typeName', 'layout', 'title', 'method', 'url', 'headers', 'request', 'response',
   'content', 'targetRuleId', 'targetRuleName', 'statusName', 'conditionNote',
 ] as const;
 
@@ -26,6 +26,24 @@ function stable(v: unknown): string {
     return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`).join(',')}}`;
   }
   return JSON.stringify(v ?? null);
+}
+
+/**
+ * Μορφή αποθήκευσης των κλάδων: πρώτα τα pass, μετά τα fail (η σειρά μέσα σε κάθε κλάδο μένει ίδια),
+ * και branch γράφεται μόνο στα fail. Οι παλιές εκδόσεις (χωρίς branch) είναι ήδη σε αυτή τη μορφή.
+ */
+function storedBranches<T extends { branch?: RuleBranch }>(actions: T[]): T[] {
+  const strip = (a: T): T => {
+    const { branch, ...rest } = a;
+    return (branch === 'fail' ? { ...rest, branch } : rest) as T;
+  };
+  return [...actions.filter((a) => a.branch !== 'fail'), ...actions.filter((a) => a.branch === 'fail')].map(strip);
+}
+
+/** Για όσους διαβάζουν το API: κάθε ενέργεια με ρητό branch (οι παλιές -> 'pass'). */
+const branchOf = (a: { branch?: RuleBranch }): RuleBranch => a.branch ?? 'pass';
+export function withBranches<T extends { actions: RuleAction[] | null }>(v: T): T {
+  return v.actions ? { ...v, actions: v.actions.map((a) => ({ ...a, branch: branchOf(a) })) } : v;
 }
 
 // ελεγχει αν δυο εκδοσεις ειναι ακριβως ιδιες (για να μην φτιαχνουμε αδικα καινουργια εκδοση)
@@ -43,6 +61,10 @@ export class RulesService {
       // exists = υπαρχει τουλαχιστον μια γραμμη στον ruleCustomers για αυτο το rule και αυτον τον πελατη
       q.customerId
         ? exists(this.db.select().from(ruleCustomers).where(and(eq(ruleCustomers.ruleId, rules.id), eq(ruleCustomers.customerId, q.customerId))))
+        : undefined,
+      // τα rules ενός από αυτούς τους πελάτες (π.χ. στην επιλογή rules ενός ruleset)
+      q.customerIds?.length
+        ? exists(this.db.select().from(ruleCustomers).where(and(eq(ruleCustomers.ruleId, rules.id), inArray(ruleCustomers.customerId, q.customerIds))))
         : undefined,
       q.environmentId
         ? exists(this.db.select().from(ruleEnvironments).where(and(eq(ruleEnvironments.ruleId, rules.id), eq(ruleEnvironments.environmentId, q.environmentId))))
@@ -82,7 +104,7 @@ export class RulesService {
       customers: rule.customers.map((c) => c.customer),
       environments: rule.environments.map((e) => e.environment),
       rulesets: rule.rulesets.map((r) => r.ruleset),
-      currentVersion: current ?? null,
+      currentVersion: current ? withBranches(current) : null,
       ...(await this.chain(id, current?.actions ?? null)),
     };
   }
@@ -92,37 +114,40 @@ export class RulesService {
    *  - calls:    ποια rules καλεί αυτό (μοναδικά, με τη σειρά των ενεργειών)
    *  - calledBy: ποια rules το καλούν στη δική τους τρέχουσα έκδοση
    * Χωρίς self-reference· τα ονόματα έρχονται από τον πίνακα rules (όχι από το αποθηκευμένο targetRuleName).
+   * Μετράνε και οι δύο κλάδοι· το branches λέει από ποιον (π.χ. ['fail'] = καλείται μόνο όταν ΔΕΝ καλύπτονται τα κριτήρια).
    */
   private async chain(id: number, actions: RuleAction[] | null) {
-    // μαζευουμε τα ids των rules που καλει αυτο (χωρις διπλα και χωρις τον εαυτο του)
-    const targetIds = [...new Set(
-      (actions ?? [])
-        .filter((a) => a.layout === 'rule_ref' && typeof a.targetRuleId === 'number' && a.targetRuleId !== id)
-        .map((a) => a.targetRuleId as number),
-    )];
+    // ids των rules που καλει αυτο (χωρις διπλα και χωρις τον εαυτο του), με τη σειρα των ενεργειων και τους κλαδους τους
+    const targets = new Map<number, Set<RuleBranch>>();
+    for (const a of actions ?? []) {
+      if (a.layout !== 'rule_ref' || typeof a.targetRuleId !== 'number' || a.targetRuleId === id) continue;
+      (targets.get(a.targetRuleId) ?? targets.set(a.targetRuleId, new Set()).get(a.targetRuleId)!).add(branchOf(a));
+    }
+    const targetIds = [...targets.keys()];
     const names = targetIds.length
       ? new Map((await this.db.select({ id: rules.id, name: rules.name }).from(rules).where(inArray(rules.id, targetIds))).map((r) => [r.id, r.name]))
       : new Map<number, string>();
-    const calls = targetIds.filter((t) => names.has(t)).map((t) => ({ id: t, name: names.get(t)! }));
+    const sortBranches = (b: Iterable<string>) => [...b].sort().reverse() as RuleBranch[]; // pass πριν το fail
+    const calls = targetIds.filter((t) => names.has(t)).map((t) => ({ id: t, name: names.get(t)!, branches: sortBranches(targets.get(t)!) }));
 
     // εδω γραψαμε SQL με το χερι γιατι με το drizzle δεν βγαινε το jsonb_array_elements
     // το join lateral παιρνει για καθε rule μονο την τελευταια εκδοση του
     // μετα κοιταμε αν καποια ενεργεια της ειναι Apply Rule προς το δικο μας id
     // το ${id} ειναι ασφαλες, το drizzle το κανει parameter
-    const res = await this.db.execute<{ id: number; name: string }>(sql`
-      select r.id, r.name
+    // (χωρις branch = pass, οπως παντα)
+    const res = await this.db.execute<{ id: number; name: string; branches: string[] }>(sql`
+      select r.id, r.name, array_agg(distinct coalesce(a->>'branch', 'pass')) as branches
       from ${rules} r
       join lateral (
         select v.actions from ${ruleVersions} v where v.rule_id = r.id order by v.version desc limit 1
       ) latest on true
+      cross join lateral jsonb_array_elements(coalesce(latest.actions, '[]'::jsonb)) a
       where r.id <> ${id}
-        and exists (
-          select 1 from jsonb_array_elements(coalesce(latest.actions, '[]'::jsonb)) a
-          where a->>'layout' = 'rule_ref' and a->>'targetRuleId' = ${String(id)}
-        )
+        and a->>'layout' = 'rule_ref' and a->>'targetRuleId' = ${String(id)}
+      group by r.id, r.name
       order by r.name`);
     // το Number() χρειαζεται γιατι απο το execute τα νουμερα μπορει να ερθουν σαν string
-    const calledBy = res.rows.map((r) => ({ id: Number(r.id), name: r.name }));
+    const calledBy = res.rows.map((r) => ({ id: Number(r.id), name: r.name, branches: sortBranches(r.branches) }));
     return { calls, calledBy };
   }
 
@@ -161,7 +186,7 @@ export class RulesService {
       }
       return out as unknown as RuleAction;
     });
-    return { code, triggerCondition, actions };
+    return { code, triggerCondition, actions: storedBranches(actions) };
   }
 
   async create(dto: CreateRuleDto, author: string) {
@@ -198,7 +223,9 @@ export class RulesService {
       await setLinks(tx, ruleCustomers, ruleCustomers.ruleId, rule.id, 'customerId', 'ruleId', src.customers.map((c) => c.id));
       await setLinks(tx, ruleEnvironments, ruleEnvironments.ruleId, rule.id, 'environmentId', 'ruleId', src.environments.map((e) => e.id));
       await tx.insert(ruleVersions).values({
-        ruleId: rule.id, version: 1, code: v?.code ?? '', triggerCondition: v?.triggerCondition ?? null, actions: v?.actions ?? null, reason, author,
+        // το get επιστρεφει ρητο branch: 'pass' — ξαναγινεται μορφη αποθηκευσης
+        ruleId: rule.id, version: 1, code: v?.code ?? '', triggerCondition: v?.triggerCondition ?? null,
+        actions: v?.actions ? storedBranches(v.actions) : null, reason, author,
       });
       await this.changes.log({ entityType: 'Rule', entityId: rule.id, action: 'create', reason, author }, tx);
       return rule.id;
@@ -222,14 +249,15 @@ export class RulesService {
 
   async versions(id: number) {
     await this.ensureExists(id);
-    return this.db.select().from(ruleVersions).where(eq(ruleVersions.ruleId, id)).orderBy(desc(ruleVersions.version));
+    const rows = await this.db.select().from(ruleVersions).where(eq(ruleVersions.ruleId, id)).orderBy(desc(ruleVersions.version));
+    return rows.map(withBranches);
   }
 
   async version(id: number, version: number) {
     const [v] = await this.db.select().from(ruleVersions)
       .where(and(eq(ruleVersions.ruleId, id), eq(ruleVersions.version, version)));
     if (!v) throw new NotFoundException(`Rule ${id} version ${version} not found`);
-    return v;
+    return withBranches(v);
   }
 
   /**
@@ -253,7 +281,7 @@ export class RulesService {
       // ενημερωνουμε και το updatedAt του rule για να φαινεται πρωτο στις προσφατες αλλαγες
       await tx.update(rules).set({ updatedAt: new Date() }).where(eq(rules.id, id));
       await this.changes.log({ entityType: 'Rule', entityId: id, action: `version ${v.version}`, reason: dto.reason, author }, tx);
-      return v;
+      return withBranches(v);
     });
   }
 

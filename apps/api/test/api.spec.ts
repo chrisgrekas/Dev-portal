@@ -7,6 +7,8 @@ import { sql } from 'drizzle-orm';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/bootstrap';
 import { DB } from '../src/db/db.module';
+import * as docx from './helpers/docx';
+import { makeDocx } from './helpers/docx';
 
 /** Το session cookie από ένα login response (μόνο το «όνομα=τιμή»). */
 const sessionCookie = (res: request.Response) => {
@@ -454,6 +456,178 @@ describe('Dev Portal API', () => {
     });
   });
 
+  describe('products', () => {
+    const server = () => app.getHttpServer();
+
+    it('ships the seeded products alphabetically; the demo customer has its own', async () => {
+      const list = await request(server()).get('/api/v1/products').set(auth()).expect(200);
+      expect(list.body.map((p: any) => p.name)).toEqual(['AI Calculation', 'Deeplink', 'SPO', 'Youcit']);
+      const c = await request(server()).get('/api/v1/customers/9000001').set(auth()).expect(200);
+      expect(c.body.products.map((p: any) => p.name)).toEqual(['Deeplink', 'SPO']);
+      const b = await request(server()).get('/api/v1/customers/9000002').set(auth()).expect(200);
+      expect(b.body.products).toEqual([]);
+    });
+
+    it('creates products once: trims, and returns the existing one case-insensitively', async () => {
+      const created = await request(server()).post('/api/v1/products').set(auth()).send({ name: '  Total   Loss ' }).expect(201);
+      expect(created.body).toMatchObject({ name: 'Total Loss' });
+      const again = await request(server()).post('/api/v1/products').set(auth()).send({ name: 'total loss' }).expect(201);
+      expect(again.body).toEqual(created.body);
+      const spo = await request(server()).post('/api/v1/products').set(auth()).send({ name: 'spo' }).expect(201);
+      expect(spo.body.name).toBe('SPO');
+      const list = await request(server()).get('/api/v1/products').set(auth()).expect(200);
+      expect(list.body.filter((p: any) => p.name.toLowerCase() === 'total loss')).toHaveLength(1);
+      // και η βάση το απαγορεύει, όχι μόνο το API
+      await expect(db.execute(sql`insert into products (name) values ('TOTAL LOSS')`)).rejects.toThrow();
+    });
+
+    it('rejects empty, whitespace-only and too long names', async () => {
+      for (const name of ['', '   ', '\t \n', 'x'.repeat(81)]) {
+        await request(server()).post('/api/v1/products').set(auth()).send({ name }).expect(400);
+      }
+      await request(server()).post('/api/v1/products').set(auth()).send({}).expect(400);
+    });
+
+    it('assigns / removes products idempotently and logs each real change in the customer history', async () => {
+      const list = await request(server()).get('/api/v1/products').set(auth()).expect(200);
+      const youcit = list.body.find((p: any) => p.name === 'Youcit');
+      const base = '/api/v1/customers/9000002/products';
+      const added = await request(server()).put(`${base}/${youcit.id}`).set(auth()).expect(200);
+      expect(added.body).toEqual([{ id: youcit.id, name: 'Youcit' }]);
+      await request(server()).put(`${base}/${youcit.id}`).set(auth()).expect(200);
+      const c = await request(server()).get('/api/v1/customers/9000002').set(auth()).expect(200);
+      expect(c.body.products).toEqual([{ id: youcit.id, name: 'Youcit' }]);
+
+      const removed = await request(server()).delete(`${base}/${youcit.id}`).set(auth()).expect(200);
+      expect(removed.body).toEqual([]);
+      await request(server()).delete(`${base}/${youcit.id}`).set(auth()).expect(200);
+
+      const h = await request(server()).get('/api/v1/customers/9000002/history').set(auth()).expect(200);
+      const actions = h.body.items.map((e: any) => e.action).filter((a: string) => a.startsWith('product '));
+      expect(actions).toEqual(['product remove "Youcit"', 'product add "Youcit"']);
+
+      await request(server()).put(`${base}/999999`).set(auth()).expect(404);
+      await request(server()).put(`${base}/abc`).set(auth()).expect(400);
+      await request(server()).put(`/api/v1/customers/123/products/${youcit.id}`).set(auth()).expect(400);
+    });
+
+    it('deleting a customer removes its assignments, not the products', async () => {
+      await request(server()).post('/api/v1/customers').set(auth()).send({ customerNumber: '9000077', name: 'Products Tmp', type: 'fleet' }).expect(201);
+      const list = await request(server()).get('/api/v1/products').set(auth()).expect(200);
+      const spo = list.body.find((p: any) => p.name === 'SPO');
+      await request(server()).put(`/api/v1/customers/9000077/products/${spo.id}`).set(auth()).expect(200);
+      await request(server()).delete('/api/v1/customers/9000077').set(auth()).send({ reason: 'test' }).expect(200);
+      const rows = await db.execute(sql`select count(*)::int as n from customer_products cp join customers c on c.id = cp.customer_id where c.customer_number = '9000077'`);
+      expect(rows.rows[0].n).toBe(0);
+      const after = await request(server()).get('/api/v1/products').set(auth()).expect(200);
+      expect(after.body.map((p: any) => p.id)).toContain(spo.id);
+    });
+  });
+
+  describe('customer description', () => {
+    const server = () => app.getHttpServer();
+    const url = '/api/v1/customers/9000002/description';
+    const keyFor = async (role: string) => {
+      const k = await request(server()).post('/api/v1/api-keys').set(auth()).send({ name: `desc-${role}`, role }).expect(201);
+      return { 'X-API-Key': k.body.key };
+    };
+    const descHistory = async () => {
+      const h = await request(server()).get('/api/v1/customers/9000002/history').set(auth()).expect(200);
+      return h.body.items.filter((e: any) => e.action.startsWith('description ')).map((e: any) => [e.action, e.author]);
+    };
+
+    it('admin and editor save it; GET returns it; the list does not carry it', async () => {
+      const before = await request(server()).get('/api/v1/customers/9000002').set(auth()).expect(200);
+      expect(before.body).toMatchObject({ description: null, descriptionUpdatedAt: null, descriptionUpdatedBy: null });
+
+      const saved = await request(server()).put(url).set(auth()).send({ description: '# Απαιτήσεις\r\n\r\n- Deeplink', baseUpdatedAt: null }).expect(200);
+      expect(saved.body).toMatchObject({ description: '# Απαιτήσεις\n\n- Deeplink', descriptionUpdatedBy: 'admin@example.com' });
+
+      const editor = await keyFor('editor');
+      const edited = await request(server()).put(url).set(editor)
+        .send({ description: '# Απαιτήσεις\n\n- Deeplink\n- SPO', baseUpdatedAt: saved.body.descriptionUpdatedAt }).expect(200);
+      expect(edited.body.descriptionUpdatedBy).toBe('apikey:desc-editor');
+
+      const c = await request(server()).get('/api/v1/customers/9000002').set(auth()).expect(200);
+      expect(c.body.description).toBe('# Απαιτήσεις\n\n- Deeplink\n- SPO');
+      expect(c.body.descriptionUpdatedAt).toBe(edited.body.descriptionUpdatedAt);
+
+      const list = await request(server()).get('/api/v1/customers?search=9000002').set(auth()).expect(200);
+      expect(list.body.items[0]).not.toHaveProperty('description');
+    });
+
+    it('logs every real change (not the text), skips no-ops and records clearing', async () => {
+      const cur = await request(server()).get('/api/v1/customers/9000002').set(auth()).expect(200);
+      // ίδιο κείμενο: καμία νέα εγγραφή
+      await request(server()).put(url).set(auth()).send({ description: cur.body.description }).expect(200);
+      expect(await descHistory()).toEqual([['description update', 'apikey:desc-editor'], ['description update', 'admin@example.com']]);
+
+      const cleared = await request(server()).put(url).set(auth()).send({ description: '   \n ' }).expect(200);
+      expect(cleared.body.description).toBeNull();
+      expect((await descHistory())[0]).toEqual(['description clear', 'admin@example.com']);
+    });
+
+    it('refuses to overwrite a newer version (409) unless no base is sent', async () => {
+      const a = await request(server()).put(url).set(auth()).send({ description: 'v1' }).expect(200);
+      await request(server()).put(url).set(auth()).send({ description: 'v2', baseUpdatedAt: a.body.descriptionUpdatedAt }).expect(200);
+      // κάποιος που είχε φορτώσει το v1
+      await request(server()).put(url).set(auth()).send({ description: 'stale', baseUpdatedAt: a.body.descriptionUpdatedAt }).expect(409);
+      // κάποιος που είχε φορτώσει «χωρίς περιγραφή»
+      await request(server()).put(url).set(auth()).send({ description: 'stale', baseUpdatedAt: null }).expect(409);
+      const c = await request(server()).get('/api/v1/customers/9000002').set(auth()).expect(200);
+      expect(c.body.description).toBe('v2');
+    });
+
+    it('validates the body and is closed to viewer / sales', async () => {
+      await request(server()).put(url).set(auth()).send({}).expect(400);
+      await request(server()).put(url).set(auth()).send({ description: 5 }).expect(400);
+      await request(server()).put(url).set(auth()).send({ description: 'x'.repeat(100_001) }).expect(400);
+      await request(server()).put(url).set(auth()).send({ description: 'x', baseUpdatedAt: 'yesterday' }).expect(400);
+      await request(server()).put('/api/v1/customers/123/description').set(auth()).send({ description: 'x' }).expect(400);
+      for (const role of ['viewer', 'sales']) {
+        const key = await keyFor(role);
+        await request(server()).put(url).set(key).send({ description: 'x' }).expect(403);
+        await request(server()).post('/api/v1/markdown/convert').set(key).attach('file', Buffer.from('# x'), 'a.md').expect(403);
+      }
+    });
+  });
+
+  describe('markdown convert (.md / .docx)', () => {
+    const server = () => app.getHttpServer();
+    const convert = (buf: Buffer, name: string) => request(server()).post('/api/v1/markdown/convert').set(auth()).attach('file', buf, name);
+
+    it('returns .md content as is (without BOM, with \\n line endings)', async () => {
+      const res = await convert(Buffer.from('﻿# Τίτλος\r\n\r\nΚείμενο <b>με</b> html\r\n'), 'Σημειώσεις.md').expect(200);
+      expect(res.body).toEqual({ markdown: '# Τίτλος\n\nΚείμενο <b>με</b> html\n', warnings: [] });
+    });
+
+    it('converts .docx headings, emphasis and tables to markdown', async () => {
+      const buf = await makeDocx(docx.p('Απαιτήσεις', 'Heading1') + docx.bold('Σημαντικό') + docx.p('a | b')
+        + docx.table([['Πεδίο', 'Τιμή'], ['VIN', '17']]));
+      const res = await convert(buf, 'brief.DOCX').expect(200);
+      expect(res.body.markdown).toBe('# Απαιτήσεις\n\n**Σημαντικό**\n\na | b\n\n| Πεδίο | Τιμή |\n| --- | --- |\n| VIN | 17 |\n');
+      expect(res.body.warnings).toEqual([]);
+    });
+
+    it('rejects .doc (also renamed), other types, broken files and missing files with 400', async () => {
+      const ole = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0, 0, 0]);
+      const legacy = await convert(ole, 'old.doc').expect(400);
+      expect(legacy.body.message).toMatch(/\.doc/);
+      await convert(ole, 'renamed.docx').expect(400);
+      const exe = await convert(Buffer.from('MZ\x90\x00'), 'setup.exe').expect(400);
+      expect(exe.body.message).toMatch(/\.md.*\.docx/);
+      await convert(Buffer.from('hello'), 'notes.txt').expect(400);
+      await convert(Buffer.from('not a zip'), 'fake.docx').expect(400);
+      await convert(Buffer.from([0x23, 0x20, 0xff, 0xfe, 0x41]), 'latin.md').expect(400); // όχι UTF-8
+      await convert(Buffer.from('# a\u0000b'), 'binary.md').expect(400);
+      await request(server()).post('/api/v1/markdown/convert').set(auth()).expect(400);
+    });
+
+    it('rejects files over 5MB', async () => {
+      await convert(Buffer.alloc(5 * 1024 * 1024 + 1, 0x61), 'big.md').expect(413);
+    });
+  });
+
   describe('rule versions with actions', () => {
     const server = () => app.getHttpServer();
     const http = {
@@ -520,10 +694,10 @@ describe('Dev Portal API', () => {
         .send({ actions: [apply(ruleB.body.id, 'x1'), apply(1, 'x2'), apply(ruleB.body.id, 'x3'), apply(ruleA.body.id, 'x4')], reason: 'σύνδεση' })
         .expect(201);
       const a = await request(server()).get(`/api/v1/rules/${ruleA.body.id}`).set(auth()).expect(200);
-      expect(a.body.calls).toEqual([{ id: ruleB.body.id, name: 'chainB' }, { id: 1, name: 'validateVin' }]);
+      expect(a.body.calls).toEqual([{ id: ruleB.body.id, name: 'chainB', branches: ['pass'] }, { id: 1, name: 'validateVin', branches: ['pass'] }]);
       expect(a.body.calledBy).toEqual([]);
       const b = await request(server()).get(`/api/v1/rules/${ruleB.body.id}`).set(auth()).expect(200);
-      expect(b.body.calledBy).toEqual([{ id: ruleA.body.id, name: 'chainA' }]);
+      expect(b.body.calledBy).toEqual([{ id: ruleA.body.id, name: 'chainA', branches: ['pass'] }]);
       expect(b.body.calls).toEqual([]);
 
       // νέα έκδοση του A χωρίς τη σύνδεση → η αλυσίδα ενημερώνεται (η παλιά έκδοση δεν μετράει)
@@ -532,7 +706,7 @@ describe('Dev Portal API', () => {
       const b2 = await request(server()).get(`/api/v1/rules/${ruleB.body.id}`).set(auth()).expect(200);
       expect(b2.body.calledBy).toEqual([]);
       const a2 = await request(server()).get(`/api/v1/rules/${ruleA.body.id}`).set(auth()).expect(200);
-      expect(a2.body.calls).toEqual([{ id: 1, name: 'validateVin' }]);
+      expect(a2.body.calls).toEqual([{ id: 1, name: 'validateVin', branches: ['pass'] }]);
       const vin = await request(server()).get('/api/v1/rules/1').set(auth()).expect(200);
       expect(vin.body.calledBy.map((r: any) => r.name)).toEqual(expect.arrayContaining(['chainA', 'sendToPartner']));
     });
@@ -545,6 +719,97 @@ describe('Dev Portal API', () => {
       await post([{ id: 'a', typeName: '', layout: 'text' }]).expect(400);
       await post([{ id: 'a', typeName: 'X', layout: 'text' }, { id: 'a', typeName: 'Y', layout: 'text' }]).expect(400); // διπλό id
       await post([{ id: 'a', typeName: 'Apply Rule', layout: 'rule_ref', targetRuleId: 99999 }]).expect(400);
+    });
+  });
+
+  describe('rule action branches (pass / fail)', () => {
+    const server = () => app.getHttpServer();
+    const text = (id: string, branch?: string) => ({ id, typeName: 'Note', layout: 'text', content: id, ...(branch ? { branch } : {}) });
+    const ids = (actions: any[]) => actions.map((a: any) => `${a.branch}:${a.id}`);
+    const newRule = async (name: string, actions?: unknown[]) =>
+      (await request(server()).post('/api/v1/rules').set(auth()).send({ name, ...(actions ? { actions } : {}) }).expect(201)).body;
+
+    it('stores pass then fail, keeping the order inside each branch; reads carry an explicit branch', async () => {
+      const r = await newRule('branchOrder', [text('p1'), text('f1', 'fail'), text('p2', 'pass'), text('f2', 'fail'), text('p3')]);
+      expect(ids(r.currentVersion.actions)).toEqual(['pass:p1', 'pass:p2', 'pass:p3', 'fail:f1', 'fail:f2']);
+
+      // στη βάση: branch μόνο στα fail
+      const raw = await db.execute(sql`select actions from rule_versions where rule_id = ${r.id}`);
+      expect(raw.rows[0].actions.map((a: any) => a.branch ?? null)).toEqual([null, null, null, 'fail', 'fail']);
+
+      // ίδιο περιεχόμενο με άλλη ανάμειξη των κλάδων (και με ρητό 'pass') → 409
+      await request(server()).post(`/api/v1/rules/${r.id}/versions`).set(auth())
+        .send({ actions: [text('f1', 'fail'), text('f2', 'fail'), text('p1', 'pass'), text('p2'), text('p3')], reason: 'ίδιο' }).expect(409);
+      // αυτό που επιστρέφει το GET ξαναστέλνεται αυτούσιο → επίσης ίδιο
+      await request(server()).post(`/api/v1/rules/${r.id}/versions`).set(auth())
+        .send({ actions: r.currentVersion.actions, reason: 'ίδιο' }).expect(409);
+
+      // αλλαγή σειράς μόνο στο fail → νέα έκδοση, το pass μένει ως είχε
+      const v2 = await request(server()).post(`/api/v1/rules/${r.id}/versions`).set(auth())
+        .send({ actions: [text('p1'), text('p2'), text('p3'), text('f2', 'fail'), text('f1', 'fail')], reason: 'σειρά fail' }).expect(201);
+      expect(ids(v2.body.actions)).toEqual(['pass:p1', 'pass:p2', 'pass:p3', 'fail:f2', 'fail:f1']);
+      // μετακίνηση ενέργειας από pass σε fail → νέα έκδοση
+      const v3 = await request(server()).post(`/api/v1/rules/${r.id}/versions`).set(auth())
+        .send({ actions: [text('p1'), text('p3'), text('f2', 'fail'), text('f1', 'fail'), text('p2', 'fail')], reason: 'p2 σε fail' }).expect(201);
+      expect(ids(v3.body.actions)).toEqual(['pass:p1', 'pass:p3', 'fail:f2', 'fail:f1', 'fail:p2']);
+
+      const versions = await request(server()).get(`/api/v1/rules/${r.id}/versions`).set(auth()).expect(200);
+      expect(versions.body.map((v: any) => v.actions.every((a: any) => ['pass', 'fail'].includes(a.branch)))).toEqual([true, true, true]);
+      const one = await request(server()).get(`/api/v1/rules/${r.id}/versions/1`).set(auth()).expect(200);
+      expect(ids(one.body.actions)).toEqual(['pass:p1', 'pass:p2', 'pass:p3', 'fail:f1', 'fail:f2']);
+    });
+
+    it('fail-only and pass-only rules; copies keep the branches', async () => {
+      const onlyFail = await newRule('onlyFail', [text('f1', 'fail'), text('f2', 'fail')]);
+      expect(ids(onlyFail.currentVersion.actions)).toEqual(['fail:f1', 'fail:f2']);
+      const onlyPass = await newRule('onlyPass', [text('p1')]);
+      expect(ids(onlyPass.currentVersion.actions)).toEqual(['pass:p1']);
+
+      const copy = await request(server()).post(`/api/v1/rules/${onlyFail.id}/copy`).set(auth()).send({ name: 'onlyFail copy' }).expect(201);
+      expect(ids(copy.body.currentVersion.actions)).toEqual(['fail:f1', 'fail:f2']);
+      const raw = await db.execute(sql`select actions from rule_versions where rule_id = ${onlyPass.id}`);
+      expect(raw.rows[0].actions[0]).not.toHaveProperty('branch');
+    });
+
+    it('old versions without branch read as pass', async () => {
+      const list = await request(server()).get('/api/v1/rules?search=sendToPartner').set(auth()).expect(200);
+      const rule = await request(server()).get(`/api/v1/rules/${list.body.items[0].id}`).set(auth()).expect(200);
+      expect(rule.body.currentVersion.actions.map((a: any) => a.branch)).toEqual(['pass', 'pass', 'pass', 'pass']);
+    });
+
+    it('rejects unknown branches, in the API and in the database', async () => {
+      await request(server()).post('/api/v1/rules/2/versions').set(auth()).send({ actions: [text('x', 'maybe')], reason: 'x' }).expect(400);
+      const r = await newRule('branchCheck');
+      await expect(db.execute(sql`insert into rule_versions (rule_id, version, actions, reason, author)
+        values (${r.id}, 99, '[{"id":"x","typeName":"T","layout":"text","branch":"maybe"}]'::jsonb, 'x', 'test')`)).rejects.toThrow();
+      // έγκυρες τιμές περνάνε και με απευθείας SQL
+      await db.execute(sql`insert into rule_versions (rule_id, version, actions, reason, author)
+        values (${r.id}, 98, '[{"id":"x","typeName":"T","layout":"text","branch":"fail"},{"id":"y","typeName":"T","layout":"text"}]'::jsonb, 'x', 'test')`);
+    });
+
+    it('Apply Rule inside fail actions is resolved and shows up in the chain with its branch', async () => {
+      const target = await newRule('failTarget');
+      const both = await newRule('bothTarget');
+      const apply = (id: string, targetRuleId: number, branch?: string) =>
+        ({ id, typeName: 'Apply Rule', layout: 'rule_ref', targetRuleId, targetRuleName: 'λάθος', ...(branch ? { branch } : {}) });
+      const caller = await newRule('failCaller', [
+        apply('a1', both.id), apply('a2', target.id, 'fail'), apply('a3', both.id, 'fail'),
+      ]);
+      // το όνομα έρχεται από τη βάση και στο fail
+      expect(caller.currentVersion.actions.map((a: any) => [a.branch, a.targetRuleName]))
+        .toEqual([['pass', 'bothTarget'], ['fail', 'failTarget'], ['fail', 'bothTarget']]);
+      expect(caller.calls).toEqual([
+        { id: both.id, name: 'bothTarget', branches: ['pass', 'fail'] },
+        { id: target.id, name: 'failTarget', branches: ['fail'] },
+      ]);
+      const t = await request(server()).get(`/api/v1/rules/${target.id}`).set(auth()).expect(200);
+      expect(t.body.calledBy).toEqual([{ id: caller.id, name: 'failCaller', branches: ['fail'] }]);
+      const b = await request(server()).get(`/api/v1/rules/${both.id}`).set(auth()).expect(200);
+      expect(b.body.calledBy).toEqual([{ id: caller.id, name: 'failCaller', branches: ['pass', 'fail'] }]);
+
+      // άγνωστο rule μέσα στο fail → 400
+      await request(server()).post(`/api/v1/rules/${caller.id}/versions`).set(auth())
+        .send({ actions: [apply('a9', 99999, 'fail')], reason: 'x' }).expect(400);
     });
   });
 
@@ -616,6 +881,84 @@ describe('Dev Portal API', () => {
       expect(upd.body.trigger).toBeNull();
       const orphans2 = await request(server()).get('/api/v1/rulesets?withoutCustomer=true&pageSize=100').set(auth()).expect(200);
       expect(orphans2.body.items.map((r: any) => r.id)).toContain(rs.body.id);
+    });
+  });
+
+  describe('ruleset myClaim settings ("Set of rules")', () => {
+    const server = () => app.getHttpServer();
+
+    it('stores the free-text myClaim fields and flags; copies them', async () => {
+      const created = await request(server()).post('/api/v1/rulesets').set(auth())
+        .send({ name: 'RS_Invoicing', customerIds: [2] }).expect(201);
+      expect(created.body).toMatchObject({
+        network: null, triggerType: null, moment: null, validFor: null, library: null, workflows: null, triggeringRoles: null,
+        clearTrafficLight: false, relevantForInvoicing: false, automatic: false,
+      });
+
+      const fields = {
+        network: 'DAT Hellas', triggerType: 'triggered by an event', moment: 'before the action', validFor: 'me', library: 'Basic',
+        workflows: 'Apply to all workflows', triggeringRoles: 'Expert, Bodyshop', clearTrafficLight: true, relevantForInvoicing: true,
+        trigger: 'Εκχώρηση συνεργάτη', automatic: true,
+      };
+      const upd = await request(server()).patch(`/api/v1/rulesets/${created.body.id}`).set(auth())
+        .send({ ...fields, reason: 'myClaim πεδία' }).expect(200);
+      expect(upd.body).toMatchObject({ name: 'RS_Invoicing', ...fields });
+
+      // PATCH χωρίς αυτά τα πεδία δεν τα αγγίζει· κενό κείμενο → null
+      const rename = await request(server()).patch(`/api/v1/rulesets/${created.body.id}`).set(auth())
+        .send({ name: 'RS_Invoicing2', network: '  ', reason: 'μετονομασία' }).expect(200);
+      expect(rename.body).toMatchObject({ network: null, triggerType: 'triggered by an event', relevantForInvoicing: true });
+
+      const copy = await request(server()).post(`/api/v1/rulesets/${created.body.id}/copy`).set(auth())
+        .send({ name: 'RS_Invoicing_copy' }).expect(201);
+      expect(copy.body).toMatchObject({ ...fields, network: null, name: 'RS_Invoicing_copy' });
+
+      await request(server()).patch(`/api/v1/rulesets/${created.body.id}`).set(auth())
+        .send({ moment: 123, reason: 'x' }).expect(400);
+    });
+
+    it('links workflow statuses with the valid-status guard; both directions; status search per customer', async () => {
+      const wf = await request(server()).post('/api/v1/workflows').set(auth())
+        .send({ name: 'WS guard wf', trigger: 'πάντα', customerIds: [2] }).expect(201);
+      const st = await request(server()).post(`/api/v1/workflows/${wf.body.id}/steps`).set(auth())
+        .send({ name: 'Τελική με Τιμολόγια', order: 0 }).expect(201);
+
+      // αναζήτηση statuses: του πελάτη 2 ναι, του πελάτη 1 όχι
+      const c2 = await request(server()).get('/api/v1/workflow-steps?customerIds=2&search=τιμολόγια').set(auth()).expect(200);
+      expect(c2.body).toContainEqual({ id: st.body.id, name: 'Τελική με Τιμολόγια', workflow: { id: wf.body.id, name: 'WS guard wf' } });
+      const c1 = await request(server()).get('/api/v1/workflow-steps?customerIds=1&search=τιμολόγια').set(auth()).expect(200);
+      expect(c1.body.map((x: any) => x.id)).not.toContain(st.body.id);
+
+      const rs = await request(server()).post('/api/v1/rulesets').set(auth()).send({
+        name: 'RS guard', customerIds: [2], stepIds: [st.body.id], trigger: 'onUpload', applyOnlyOnValidStatus: true,
+      }).expect(201);
+      expect(rs.body).toMatchObject({ trigger: 'onUpload', applyOnlyOnValidStatus: true });
+      expect(rs.body.steps).toEqual([{ id: st.body.id, name: 'Τελική με Τιμολόγια', workflow: { id: wf.body.id, name: 'WS guard wf' } }]);
+
+      // Status -> Ruleset στον γράφο, με τον φρουρό
+      const graph = await request(server()).get(`/api/v1/workflows/${wf.body.id}/graph`).set(auth()).expect(200);
+      const node = graph.body.nodes.find((n: any) => n.id === st.body.id);
+      expect(node.rulesets).toEqual([expect.objectContaining({ id: rs.body.id, applyOnlyOnValidStatus: true })]);
+
+      const off = await request(server()).patch(`/api/v1/rulesets/${rs.body.id}`).set(auth())
+        .send({ applyOnlyOnValidStatus: false, reason: 'χωρίς φρουρό' }).expect(200);
+      expect(off.body.applyOnlyOnValidStatus).toBe(false);
+    });
+
+    it('lists only the rules of the given customers (customerIds)', async () => {
+      const mk = (name: string, customerIds: number[]) =>
+        request(server()).post('/api/v1/rules').set(auth()).send({ name, code: '1', customerIds }).expect(201);
+      const r1 = await mk('CF only c1', [1]);
+      const r2 = await mk('CF only c2', [2]);
+      const r3 = await mk('CF no customer', []);
+      const ids = (res: any) => res.body.items.map((r: any) => r.id);
+
+      const c2 = await request(server()).get('/api/v1/rules?pageSize=100&search=CF%20&customerIds=2').set(auth()).expect(200);
+      expect(ids(c2)).toEqual([r2.body.id]);
+      const both = await request(server()).get('/api/v1/rules?pageSize=100&search=CF%20&customerIds=1,2').set(auth()).expect(200);
+      expect(ids(both).sort()).toEqual([r1.body.id, r2.body.id].sort());
+      expect(ids(both)).not.toContain(r3.body.id);
+      await request(server()).get('/api/v1/rules?customerIds=1,abc').set(auth()).expect(400);
     });
   });
 
@@ -839,6 +1182,8 @@ describe('Dev Portal API', () => {
         ['post', '/api/v1/snippets'], ['patch', '/api/v1/snippets/1'],
         ['post', '/api/v1/wiki/articles'], ['patch', '/api/v1/wiki/articles/1'], ['delete', '/api/v1/wiki/articles/1'],
         ['post', '/api/v1/action-types'],
+        ['post', '/api/v1/products'], ['put', '/api/v1/customers/9000001/products/1'], ['delete', '/api/v1/customers/9000001/products/1'],
+        ['put', '/api/v1/customers/9000001/description'], ['post', '/api/v1/markdown/convert'],
         ['post', '/api/v1/customers'], ['patch', '/api/v1/customers/9000001'], ['delete', '/api/v1/customers/9000001'],
         ['post', '/api/v1/environments'],
         ['post', '/api/v1/customers/9000001/requests'], ['patch', '/api/v1/customer-requests/1'],

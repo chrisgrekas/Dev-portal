@@ -11,15 +11,30 @@ async function main() {
   await db.execute(sql`TRUNCATE rule_versions, ruleset_rules, ruleset_steps, rule_customers,
     rule_environments, snippet_customers, snippet_environments, workflow_customers,
     workflow_transitions, change_log, api_keys, users, snippets, rules, rulesets,
-    workflow_steps, workflows, customers, environments, wiki_article_fields, wiki_article_rules, wiki_articles, wiki_fields, action_types RESTART IDENTITY CASCADE`);
+    workflow_steps, workflows, customers, environments, wiki_article_fields, wiki_article_rules, wiki_articles, wiki_fields, action_types, customer_products, products RESTART IDENTITY CASCADE`);
 
   await db.insert(s.actionTypes).values(s.DEFAULT_ACTION_TYPES);
+  // ιδια με το migration 0016 (στην παραγωγη τα βαζει εκεινο)
+  const prods = await db.insert(s.products).values(s.DEFAULT_PRODUCTS.map((name) => ({ name }))).returning();
+  const product = (name: string) => prods.find((p) => p.name === name)!.id;
 
   const [test, prod] = await db.insert(s.environments).values([{ name: 'test' }, { name: 'prod' }]).returning();
   const [custA, custB] = await db.insert(s.customers).values([
-    { customerNumber: '9000001', name: 'Demo Insurance A', type: 'insurance', gitUrl: 'https://git.example.com/demo/insurance-a' },
+    {
+      customerNumber: '9000001', name: 'Demo Insurance A', type: 'insurance', gitUrl: 'https://git.example.com/demo/insurance-a',
+      description: [
+        '# Demo Insurance A', '', 'Δείγμα περιγραφής: τι θέλει ο πελάτης.', '', '## Απαιτήσεις', '',
+        '- Deeplink προς τον συνεργάτη μετά την πραγματογνωμοσύνη', '- Έγκριση όταν το κόστος ξεπερνά τα 3.000 €', '',
+        '| Πεδίο | Πηγή |', '| --- | --- |', '| VIN | myClaim |', '',
+      ].join('\n'),
+      descriptionUpdatedAt: new Date(), descriptionUpdatedBy: 'admin@example.com',
+    },
     { customerNumber: '9000002', name: 'Demo Leasing B', type: 'fleet' },
   ]).returning();
+  await db.insert(s.customerProducts).values([
+    { customerId: custA.id, productId: product('Deeplink') },
+    { customerId: custA.id, productId: product('SPO') },
+  ]);
 
   const [wf] = await db.insert(s.workflows).values({
     name: 'Demo Claim Flow',

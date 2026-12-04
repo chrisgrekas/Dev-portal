@@ -11,4 +11,8 @@ export const MAX = {
   text: 5_000,
   /** κώδικας rules, markdown άρθρων, επικολλημένα πεδία, HTTP request/response */
   long: 200_000,
+  /** περιγραφή πελάτη (markdown) */
+  description: 100_000,
+  /** αρχείο για μετατροπή σε markdown (.md / .docx), σε bytes */
+  uploadBytes: 5 * 1024 * 1024,
 } as const;

@@ -3,7 +3,7 @@
 // Επιπλέον το προστατεύει trigger στη βάση (βλ. drizzle/0001_immutability.sql).
 import { relations, sql } from 'drizzle-orm';
 import {
-  pgTable, pgEnum, serial, integer, text, timestamp, jsonb, primaryKey, uniqueIndex, index, check,
+  pgTable, pgEnum, serial, integer, text, timestamp, jsonb, boolean, primaryKey, uniqueIndex, index, check,
 } from 'drizzle-orm/pg-core';
 
 // τα enums γινονται κανονικοι τυποι μεσα στο postgres, δεν μπορεις να βαλεις αλλη τιμη
@@ -32,6 +32,12 @@ export const customers = pgTable('customers', {
   name: text('name').notNull(),
   type: customerTypeEnum('type').notNull(),
   gitUrl: text('git_url'), // repository του πελάτη (προαιρετικό)
+  // Περιγραφή πελάτη σε markdown (τι θέλει, επιχειρησιακό πλαίσιο, σημειώσεις). null = δεν υπάρχει.
+  description: text('description'),
+  // Ποιος/πότε την άλλαξε τελευταίος. Το updatedAt χρησιμεύει και για να μην πατήσει ο ένας τις αλλαγές
+  // του άλλου: ο client στέλνει ό,τι είχε φορτώσει και αν διαφέρει παίρνει 409.
+  descriptionUpdatedAt: timestamp('description_updated_at', { withTimezone: true }),
+  descriptionUpdatedBy: text('description_updated_by'),
   createdAt: createdAt(),
 // αυτο το check ειναι μεσα στην βαση, οποτε ακομα και με SQL απο εξω δεν μπορεις να βαλεις λαθος νουμερο
 }, (t) => [check('customer_number_7_digits', sql`${t.customerNumber} ~ '^[0-9]{7}$'`)]);
@@ -46,6 +52,27 @@ export const customerAssociations = pgTable('customer_associations', {
   primaryKey({ columns: [t.customerId, t.associatedNumber] }),
   index('customer_associations_number_idx').on(t.associatedNumber),
   check('associated_number_7_digits', sql`${t.associatedNumber} ~ '^[0-9]{7}$'`),
+]);
+
+// ---------- Προϊόντα ----------
+// Κοινή λίστα προϊόντων (creatable: όποιος γράψει νέο όνομα το προσθέτει για όλους).
+// Το όνομα είναι μοναδικό χωρίς διάκριση πεζών/κεφαλαίων — το επιβάλλει η βάση με index στο lower(name).
+export const products = pgTable('products', {
+  id: serial('id').primaryKey(),
+  name: text('name').notNull(),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex('products_name_lower_unique').on(sql`lower(${t.name})`)]);
+// μπαινουν απο το migration 0016 (ON CONFLICT DO NOTHING, οποτε δεν διπλασιαζονται)
+export const DEFAULT_PRODUCTS = ['AI Calculation', 'Deeplink', 'SPO', 'Youcit'];
+
+// Ποια προϊόντα έχει κάθε πελάτης. Αν σβηστεί ο πελάτης ή το προϊόν, σβήνεται και η σύνδεση.
+export const customerProducts = pgTable('customer_products', {
+  customerId: integer('customer_id').notNull().references(() => customers.id, { onDelete: 'cascade' }),
+  productId: integer('product_id').notNull().references(() => products.id, { onDelete: 'cascade' }),
+  createdAt: createdAt(),
+}, (t) => [
+  primaryKey({ columns: [t.customerId, t.productId] }),
+  index('customer_products_product_idx').on(t.productId),
 ]);
 
 // π.χ. Production, Test, Dev
@@ -136,6 +163,24 @@ export const rulesets = pgTable('rulesets', {
   description: text('description'),
   // Πότε τρέχει, όταν δεν είναι (μόνο) αλλαγή κατάστασης — π.χ. «Εκχώρηση συνεργάτη»
   trigger: text('trigger'),
+  // ---- Πεδία όπως στη φόρμα «Set of rules» του myClaim ----
+  // Όλα ελεύθερο κείμενο, γραμμένα όπως στο myClaim (null = δεν έχει οριστεί):
+  // Network (π.χ. «DAT Hellas»), Trigger («triggered by an event»), Moment («before the action»),
+  // Valid for («me»), Rule set library («Basic»), Workflows («Apply to all workflows»),
+  // Triggering roles («All available roles»)
+  network: text('network'),
+  triggerType: text('trigger_type'),
+  moment: text('moment'),
+  validFor: text('valid_for'),
+  library: text('library'),
+  workflows: text('workflows'),
+  triggeringRoles: text('triggering_roles'),
+  clearTrafficLight: boolean('clear_traffic_light').notNull().default(false),
+  relevantForInvoicing: boolean('relevant_for_invoicing').notNull().default(false),
+  // Το status / event (στήλη trigger) που το ενεργοποιεί τρέχει αυτόματα, χωρίς χειροκίνητη ενέργεια
+  automatic: boolean('automatic').notNull().default(false),
+  // «Apply the set of rules only if the order has a valid status» — φρουρός εκτέλεσης
+  applyOnlyOnValidStatus: boolean('apply_only_on_valid_status').notNull().default(false),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -185,9 +230,15 @@ export const rulesetRules = pgTable('ruleset_rules', {
 // Δομημένη ενέργεια μέσα σε μια έκδοση rule (Action Card).
 export const ACTION_LAYOUTS = ['http', 'code', 'rule_ref', 'status', 'text'] as const;
 export type ActionLayout = (typeof ACTION_LAYOUTS)[number];
+// Δύο κλάδοι όπως στη μηχανή του myClaim: pass = όταν καλύπτονται τα κριτήρια (trigger), fail = όταν όχι.
+// Αποθήκευση: πρώτα όλα τα pass, μετά όλα τα fail (σειρά εκτέλεσης μέσα σε κάθε κλάδο) και το branch γράφεται
+// ΜΟΝΟ για τα fail. Έτσι οι παλιές εκδόσεις (χωρίς branch, αμετάβλητες) είναι ήδη σε αυτή τη μορφή = pass.
+export const RULE_BRANCHES = ['pass', 'fail'] as const;
+export type RuleBranch = (typeof RULE_BRANCHES)[number];
 // πως μοιαζει καθε ενεργεια μεσα στο json του actions. ανα layout χρησιμοποιουνται αλλα πεδια
 export interface RuleAction {
   id: string; // σταθερό id από τον client — για diff ανά ενέργεια
+  branch?: RuleBranch; // λείπει = 'pass'
   typeName: string; // π.χ. «Call Up URL», «Send Email»
   layout: ActionLayout;
   title?: string;
@@ -212,7 +263,11 @@ export const ruleVersions = pgTable('rule_versions', {
   source: sourceEnum('source').notNull().default('manual'),
   createdAt: createdAt(),
 // δεν γινεται να υπαρχουν δυο φορες η εκδοση 3 για το ιδιο rule
-}, (t) => [uniqueIndex('rule_version_unique').on(t.ruleId, t.version)]);
+}, (t) => [
+  uniqueIndex('rule_version_unique').on(t.ruleId, t.version),
+  // το branch καθε ενεργειας, αν υπαρχει, ειναι 'pass' ή 'fail' (το λεει και η βαση, οχι μονο το API)
+  check('rule_actions_branch_valid', sql`${t.actions} is null or not jsonb_path_exists(${t.actions}, '$[*] ? (exists(@.branch) && @.branch != "pass" && @.branch != "fail")')`),
+]);
 
 // Τύποι ενεργειών: εμπλουτίζονται από τους χρήστες (creatable).
 export const actionLayoutEnum = pgEnum('action_layout', ACTION_LAYOUTS);

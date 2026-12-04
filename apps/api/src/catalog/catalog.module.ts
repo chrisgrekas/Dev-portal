@@ -2,15 +2,15 @@
 // Ο πελάτης είναι το κεντρικό σημείο του portal:
 //   GET /customers/:customerNumber          → workflows, rules, rulesets (μέσω workflows)
 //   GET /customers/:customerNumber/history  → μόνο οι αλλαγές που αφορούν τον πελάτη
-import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Module, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Module, NotFoundException, Param, ParseIntPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUrl, Matches, Max, Min, ValidateIf, MaxLength } from 'class-validator';
-import { and, desc, eq, exists, ilike, inArray, notInArray, or, sql, SQL } from 'drizzle-orm';
+import { ArrayMaxSize, IsArray, IsIn, IsInt, IsISO8601, IsNotEmpty, IsOptional, IsString, IsUrl, Matches, Max, Min, ValidateIf, MaxLength } from 'class-validator';
+import { and, desc, eq, exists, getTableColumns, ilike, inArray, notInArray, or, sql, SQL } from 'drizzle-orm';
 import { InjectDb } from '../db/db.module';
 import type { DB } from '../db/client';
 import {
-  changeLog, CUSTOMER_NUMBER_RE, CUSTOMER_TYPES, type CustomerType, customerAssociations, customerRequests, customers, environments, ruleCustomers, ruleEnvironments, rules, rulesetCustomers, rulesets, rulesetSteps,
+  changeLog, CUSTOMER_NUMBER_RE, CUSTOMER_TYPES, type CustomerType, customerAssociations, customerProducts, customerRequests, customers, products, environments, ruleCustomers, ruleEnvironments, rules, rulesetCustomers, rulesets, rulesetSteps,
   ruleVersions, workflowCustomers, workflows, workflowSteps,
 } from '../db/schema';
 import { ListQuery, offset } from '../common/pagination';
@@ -26,6 +26,8 @@ const GIT_URL_OPTIONS = { require_protocol: true, protocols: ['http', 'https'], 
 const ASSOCIATED_MESSAGE = 'associatedNumbers must be 7-digit customer numbers';
 const MAX_ASSOCIATED = 50;
 type Tx = Parameters<Parameters<DB['transaction']>[0]>[0];
+// Η λίστα πελατών ΔΕΝ φέρνει την περιγραφή (μέχρι 100.000 χαρακτήρες ο καθένας) — μόνο το GET /customers/:n.
+const { description: _d, descriptionUpdatedAt: _da, descriptionUpdatedBy: _db, ...LIST_COLUMNS } = getTableColumns(customers);
 
 class CreateCustomerDto {
   @ApiProperty({ example: '3131411', description: 'Ακριβώς 7 ψηφία' })
@@ -50,6 +52,16 @@ class UpdateCustomerDto {
   @IsOptional() @IsArray() @ArrayMaxSize(MAX_ASSOCIATED) @Matches(CUSTOMER_NUMBER_RE, { each: true, message: ASSOCIATED_MESSAGE })
   associatedNumbers?: string[];
   @ApiProperty() @IsString() @MaxLength(MAX.text) @IsNotEmpty() reason: string;
+}
+class UpdateDescriptionDto {
+  @ApiProperty({ type: String, nullable: true, description: 'Markdown. Κενό ή null -> σβήνεται' })
+  // null επιτρεπεται (σβησιμο)· αν λειπει τελειως το πεδιο, το IsString αποτυγχανει -> 400
+  @ValidateIf((o) => o.description !== null) @IsString() @MaxLength(MAX.description) description: string | null;
+  @ApiPropertyOptional({
+    type: String, nullable: true,
+    description: 'Το descriptionUpdatedAt που είχε φορτώσει ο client (null = δεν υπήρχε περιγραφή). Αν άλλαξε στο μεταξύ -> 409. Αν λείπει, δεν γίνεται έλεγχος.',
+  })
+  @IsOptional() @IsISO8601() baseUpdatedAt?: string | null;
 }
 class DeleteCustomerDto {
   @ApiProperty() @IsString() @MaxLength(MAX.text) @IsNotEmpty() reason: string;
@@ -77,7 +89,7 @@ export class CustomersController {
     const where = q.search
       ? or(ilike(customers.customerNumber, `${q.search}%`), ilike(customers.name, `%${q.search}%`))
       : undefined;
-    const items = await this.db.select().from(customers).where(where)
+    const items = await this.db.select(LIST_COLUMNS).from(customers).where(where)
       .orderBy(customers.customerNumber).limit(q.pageSize).offset(offset(q));
     const [{ count }] = await this.db.select({ count: sql<number>`count(*)::int` }).from(customers).where(where);
     return { items, total: count, page: q.page, pageSize: q.pageSize };
@@ -123,6 +135,14 @@ export class CustomersController {
       await tx.delete(customerAssociations)
         .where(and(eq(customerAssociations.associatedNumber, c.customerNumber), inArray(customerAssociations.customerId, owners)));
     }
+  }
+
+  /** Τα προϊόντα του πελάτη, αλφαβητικά. */
+  private productsOf(cid: number, db: DB | Tx = this.db) {
+    return db.select({ id: products.id, name: products.name }).from(customerProducts)
+      .innerJoin(products, eq(products.id, customerProducts.productId))
+      .where(eq(customerProducts.customerId, cid))
+      .orderBy(sql`lower(${products.name})`, products.id);
   }
 
   /** Τα workflows, rules και rulesets ενός πελάτη (προαιρετικά μόνο ενός περιβάλλοντος). */
@@ -203,7 +223,10 @@ export class CustomersController {
   // GET /customers/1234567 - ο πελατης με ολα του
   async overview(@Param('customerNumber') customerNumber: string) {
     const customer = await this.findByNumber(customerNumber);
-    return { ...customer, associated: await this.associated(customer), ...(await this.children(customer.id)) };
+    return {
+      ...customer, associated: await this.associated(customer), products: await this.productsOf(customer.id),
+      ...(await this.children(customer.id)),
+    };
   }
 
   @Get(':customerNumber/history')
@@ -279,6 +302,78 @@ export class CustomersController {
       if (dto.associatedNumbers !== undefined) await this.setAssociations(tx, c, dto.associatedNumbers, true);
       await this.changes.log({ entityType: 'Customer', entityId: c.id, action: 'update', reason: dto.reason, author: authorOf(p) }, tx);
       return c;
+    });
+  }
+
+  /**
+   * Περιγραφή πελάτη (markdown). Αντικαθιστά όλο το κείμενο. Δεν θέλει αιτιολογία· στο ιστορικό γράφεται
+   * «description update» / «description clear» με τον χρήστη (όχι το ίδιο το κείμενο).
+   * Αν στείλεις baseUpdatedAt και κάποιος άλλος την άλλαξε στο μεταξύ -> 409, για να μη χαθούν οι αλλαγές του.
+   */
+  @Roles('admin', 'editor') @Put(':customerNumber/description') @ApiOperation({ summary: 'Αποθήκευση περιγραφής πελάτη (markdown)' })
+  async updateDescription(@Param('customerNumber') customerNumber: string, @Body() dto: UpdateDescriptionDto, @CurrentUser() p: Principal) {
+    const current = await this.findByNumber(customerNumber);
+    const text = dto.description?.replace(/\r\n?/g, '\n') ?? '';
+    const description = text.trim() ? text : null;
+    const result = (c: typeof current) =>
+      ({ description: c.description, descriptionUpdatedAt: c.descriptionUpdatedAt, descriptionUpdatedBy: c.descriptionUpdatedBy });
+    // ιδιο κειμενο: τιποτα να αλλαξει, ουτε εγγραφη στο ιστορικο
+    if (description === current.description) return result(current);
+
+    const author = authorOf(p);
+    return this.db.transaction(async (tx) => {
+      // ο ελεγχος γινεται μεσα στο ιδιο το UPDATE (where), οποτε δυο ταυτοχρονες αποθηκευσεις δεν περνανε και οι δυο
+      const base = dto.baseUpdatedAt === undefined ? undefined : dto.baseUpdatedAt === null ? null : new Date(dto.baseUpdatedAt);
+      const unchanged = base === undefined ? undefined
+        : base === null ? sql`${customers.descriptionUpdatedAt} is null`
+          : eq(customers.descriptionUpdatedAt, base);
+      const [c] = await tx.update(customers)
+        // η ωρα μπαινει απο εδω (ms), ωστε να γυρναει ακριβως ιδια στον client για τον επομενο ελεγχο
+        .set({ description, descriptionUpdatedAt: new Date(), descriptionUpdatedBy: author })
+        .where(and(eq(customers.id, current.id), unchanged)).returning();
+      if (!c) throw new ConflictException('Description was changed by someone else in the meantime');
+      await this.changes.log({
+        entityType: 'Customer', entityId: c.id, action: description === null ? 'description clear' : 'description update', author,
+      }, tx);
+      return result(c);
+    });
+  }
+
+  /**
+   * Ανάθεση / αφαίρεση προϊόντος. Ένα endpoint ανά προϊόν (όχι όλη η λίστα), ώστε δυο γρήγορα κλικ
+   * να μην πατάνε το ένα το άλλο. Idempotent: αν είναι ήδη έτσι, δεν αλλάζει τίποτα ούτε γράφεται ιστορικό.
+   * Δεν θέλει αιτιολογία· γράφεται στο ιστορικό του πελάτη ως «product add "SPO"» / «product remove "SPO"».
+   * Επιστρέφει τη νέα λίστα προϊόντων του πελάτη.
+   */
+  @Roles('admin', 'editor') @Put(':customerNumber/products/:productId') @ApiOperation({ summary: 'Ανάθεση προϊόντος στον πελάτη' })
+  async addProduct(
+    @Param('customerNumber') customerNumber: string, @Param('productId', ParseIntPipe) productId: number, @CurrentUser() p: Principal,
+  ) {
+    const c = await this.findByNumber(customerNumber);
+    const [product] = await this.db.select().from(products).where(eq(products.id, productId));
+    if (!product) throw new NotFoundException(`Product ${productId} not found`);
+    return this.db.transaction(async (tx) => {
+      const [added] = await tx.insert(customerProducts).values({ customerId: c.id, productId }).onConflictDoNothing().returning();
+      if (added) {
+        await this.changes.log({ entityType: 'Customer', entityId: c.id, action: `product add "${product.name}"`, author: authorOf(p) }, tx);
+      }
+      return this.productsOf(c.id, tx);
+    });
+  }
+
+  @Roles('admin', 'editor') @Delete(':customerNumber/products/:productId') @ApiOperation({ summary: 'Αφαίρεση προϊόντος από τον πελάτη' })
+  async removeProduct(
+    @Param('customerNumber') customerNumber: string, @Param('productId', ParseIntPipe) productId: number, @CurrentUser() p: Principal,
+  ) {
+    const c = await this.findByNumber(customerNumber);
+    return this.db.transaction(async (tx) => {
+      const [removed] = await tx.delete(customerProducts)
+        .where(and(eq(customerProducts.customerId, c.id), eq(customerProducts.productId, productId))).returning();
+      if (removed) {
+        const [product] = await tx.select({ name: products.name }).from(products).where(eq(products.id, productId));
+        await this.changes.log({ entityType: 'Customer', entityId: c.id, action: `product remove "${product?.name ?? productId}"`, author: authorOf(p) }, tx);
+      }
+      return this.productsOf(c.id, tx);
     });
   }
 

@@ -1,0 +1,1 @@
+ALTER TABLE "rulesets" DROP COLUMN "all_workflows";

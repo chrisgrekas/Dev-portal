@@ -699,6 +699,25 @@ a.list-row > .icon:last-child {
 .list-row.static {
   padding-right: 18px;
 }
+/* γραμμη λιστας με link + κουμπι ενεργειας στα δεξια (π.χ. αντιγραφη) */
+.list-item-actions {
+  display: flex;
+  align-items: center;
+  transition: background 0.15s var(--ease);
+}
+.list-item-actions:hover {
+  background: var(--fill-subtle);
+}
+.list-item-actions > .list-row {
+  flex: 1;
+  min-width: 0;
+}
+.list-item-actions > a.list-row:hover {
+  background: transparent;
+}
+.list-item-actions > .icon-btn {
+  margin-right: 10px;
+}
 
 .list-main {
   flex: 1;
@@ -799,6 +818,10 @@ a.list-row > .icon:last-child {
 .badge-orange {
   background: var(--orange-bg);
   color: var(--orange);
+}
+.badge-red {
+  background: var(--red-bg);
+  color: var(--red);
 }
 
 .chip,
@@ -2065,6 +2088,120 @@ a.list-row > .icon:last-child {
   border: 1px solid var(--separator);
 }
 
+/* Περιγραφή πελάτη (pages/customers/CustomerDescription.tsx) */
+.desc {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.desc-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  max-width: 828px;
+}
+.desc-editing .desc-bar {
+  max-width: none;
+}
+.desc-bar-left,
+.desc-bar-right,
+.desc-empty-actions,
+.desc-alert-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.desc-empty-actions {
+  justify-content: center;
+  margin-top: 6px;
+}
+.desc-bar .btn .icon {
+  margin-right: 2px;
+}
+.desc-meta {
+  color: var(--text-3);
+  font-size: 13px;
+}
+.desc-article {
+  max-width: 760px;
+  padding: 32px 34px;
+  background: var(--surface);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow);
+}
+.desc-editor {
+  display: grid;
+  gap: 14px;
+}
+.desc-editor .desc-input,
+.desc-editor .desc-preview {
+  min-height: 460px;
+  height: 62vh;
+  max-height: none;
+}
+.desc-editor .desc-input {
+  resize: none;
+}
+.desc-editor.view-write .desc-preview,
+.desc-editor.view-preview .desc-input {
+  display: none;
+}
+/* Σε φαρδιά οθόνη: γραφή και προεπισκόπηση δίπλα-δίπλα, χωρίς toggle */
+@media (min-width: 1100px) {
+  .desc-editor {
+    grid-template-columns: 1fr 1fr;
+  }
+  .desc-editor.view-write .desc-preview,
+  .desc-editor.view-preview .desc-input {
+    display: block;
+  }
+  .desc-editing .desc-bar-left .segmented {
+    display: none;
+  }
+}
+.desc-count {
+  color: var(--text-3);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.desc-count.over {
+  color: var(--red);
+  font-weight: 600;
+}
+.desc-hint {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+.desc-alert {
+  display: flex;
+  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: var(--r);
+  font-size: 13.5px;
+}
+.desc-alert.warn {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--orange-bg);
+  color: var(--orange);
+}
+.desc-alert.error {
+  background: var(--red-bg);
+  color: var(--red);
+}
+.desc-alert.info {
+  gap: 2px;
+  background: var(--fill);
+  color: var(--text-2);
+}
+
 /* Τυπογραφία κειμένου markdown */
 .prose {
   font-size: 16px;
@@ -2664,6 +2801,128 @@ a.list-row > .icon:last-child {
 .number-badge.done .icon {
   color: var(--green);
 }
+/* Προϊόντα πελάτη: pill δίπλα στον ρόλο + popover (components/ProductsPopover.tsx) */
+.products {
+  position: relative;
+  display: inline-flex;
+}
+.products-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--fill);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s var(--ease);
+}
+.products-pill:hover,
+.products-pill[aria-expanded='true'] {
+  background: var(--fill-strong);
+}
+.products-pill .icon {
+  color: var(--text-3);
+}
+.products-pill.empty {
+  background: none;
+  color: var(--accent-text);
+  padding: 0 6px;
+}
+.products-pill.empty .icon {
+  color: inherit;
+}
+.products-pill.empty:hover {
+  background: var(--accent-soft);
+}
+.popover {
+  position: absolute;
+  z-index: 40;
+  left: 0;
+  top: calc(100% + 6px);
+  width: 280px;
+  padding: 6px;
+  background: var(--surface-raised);
+  border-radius: var(--r);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
+  animation: pop 0.15s var(--ease-out);
+  transform-origin: top left;
+}
+.products-search {
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 14px;
+  margin-bottom: 4px;
+}
+.products-list {
+  max-height: 260px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.products-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 7px;
+  font-size: 14px;
+  cursor: pointer;
+  user-select: none;
+}
+.products-option.active {
+  background: var(--fill);
+}
+.products-option[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: progress;
+}
+.products-option.readonly {
+  cursor: default;
+}
+.products-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.products-check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  border: 1.5px solid var(--text-3);
+  color: #fff;
+  transition: background 0.12s var(--ease), border-color 0.12s var(--ease);
+}
+.products-check.on {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.products-create {
+  color: var(--accent-text);
+  margin-top: 4px;
+  border-top: 1px solid var(--separator);
+  border-radius: 0 0 7px 7px;
+}
+.products-note {
+  padding: 8px;
+  color: var(--text-3);
+  font-size: 13px;
+  list-style: none;
+}
+.products-note.error {
+  color: var(--red);
+}
+
 .git-pill {
   display: inline-flex;
   align-items: center;
@@ -2937,6 +3196,86 @@ a.list-row > .icon:last-child {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+/* Κλάδοι ενεργειών: PASS (πράσινο) / FAIL (κόκκινο) — στην προβολή, στη φόρμα και στο diff */
+.branch-section,
+.branch-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.branch-section + .branch-section {
+  margin-top: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--separator);
+}
+.branch-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.branch-title .badge,
+.branch-head .badge {
+  height: 20px;
+  padding: 0 7px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.branch-none {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 13.5px;
+  font-style: italic;
+}
+.branch-diffs {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.branch-field {
+  padding: 12px 12px 10px;
+  border-radius: var(--r);
+  border: 1px solid var(--separator);
+  border-left: 3px solid var(--green);
+}
+.branch-field.branch-fail {
+  border-left-color: var(--red);
+}
+/* κενό FAIL: μόνο η επικεφαλίδα και το «+ Προσθήκη ενέργειας», χωρίς να πιάνει χώρο */
+.branch-field.branch-fail.empty {
+  padding-top: 8px;
+  padding-bottom: 6px;
+  border-style: dashed;
+  border-left-style: solid;
+}
+.branch-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.branch-optional {
+  color: var(--text-3);
+  font-size: 12px;
+}
+.chain-branch {
+  flex: none;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--red-bg);
+  color: var(--red);
+  font-family: var(--font);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 16px;
 }
 .condition-bar {
   display: flex;
@@ -3258,12 +3597,6 @@ a.chain-pill:hover {
 .add-action:hover {
   background: var(--accent-soft);
   border-color: var(--accent);
-}
-.add-code {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  align-self: flex-start;
 }
 .picker-menu li.picker-create {
   color: var(--accent-text);
@@ -3945,4 +4278,100 @@ a.chain-pill:hover {
     height: 26px;
     font-size: 12px;
   }
+}
+
+/* Νέο βήμα μέσα στην επιλογή βημάτων του ruleset */
+.step-add {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+.step-add .input {
+  flex: 1;
+}
+
+/* Ruleset: «αυτόματη σύνδεση» statuses με το workflow, φρουρός valid status */
+.badge-linked,
+.badge-guard {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.badge-linked {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.badge-guard {
+  background: var(--orange-bg);
+  color: var(--orange);
+}
+.step-chooser-actions {
+  display: inline-flex;
+  gap: 12px;
+}
+.status-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.status-row .list-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.flow-step-focus .flow-card {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+/* Εμφάνιση / απόκρυψη rulesets στο διάγραμμα */
+.wf-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  white-space: nowrap;
+}
+.wf-toggle.active {
+  background: var(--accent);
+  color: #fff;
+}
+.wf-toggle.active:hover {
+  background: var(--accent);
+  color: #fff;
+  filter: brightness(1.08);
+}
+a.wf-tag {
+  text-decoration: none;
+}
+a.wf-tag:hover {
+  background: var(--accent-soft);
+}
+/* Πλήθος rulesets στη γωνία του βήματος όταν είναι κρυμμένα (overlay, δεν αλλάζει το μέγεθος) */
+.wf-node-count {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--surface);
+  pointer-events: none;
+}
+.wf-decision .wf-node-count {
+  top: 12%;
+  right: 22%;
 }

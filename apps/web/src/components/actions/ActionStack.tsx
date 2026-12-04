@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { RuleAction } from '../../api/types';
-import { methodTone } from '../../lib/actions';
+import { BRANCH_META, BRANCHES, inBranch, methodTone } from '../../lib/actions';
 import { useCustomerContext } from '../../lib/customer';
 import { CodeView, CopyIcon } from '../Code';
 import { Badge, Icon, Segmented } from '../ui';
@@ -149,16 +149,36 @@ export function VersionContent({
   );
 }
 
-/** Οι ενέργειες μιας έκδοσης, με σειρά εκτέλεσης. */
+/**
+ * Οι ενέργειες μιας έκδοσης ανά κλάδο: PASS (όταν καλύπτονται τα κριτήρια) και, μόνο αν υπάρχουν, FAIL.
+ * Η αρίθμηση ξεκινά από το 1 σε κάθε κλάδο.
+ */
 export function ActionStack({ actions, triggerCondition }: { actions: RuleAction[]; triggerCondition?: string | null }) {
+  const hasFail = inBranch(actions, 'fail').length > 0;
   return (
     <div className="action-stack">
       {triggerCondition && <ConditionBar condition={triggerCondition} />}
-      <ol className="action-list">
-        {actions.map((a, i) => (
-          <ActionCard key={a.id} action={a} index={i} />
-        ))}
-      </ol>
+      {BRANCHES.filter((b) => b === 'pass' || hasFail).map((b) => {
+        const list = inBranch(actions, b);
+        const meta = BRANCH_META[b];
+        return (
+          <section key={b} className={`branch-section branch-${b}`} aria-label={`${meta.tag}: ${meta.title}`}>
+            <h3 className="branch-title">
+              <Badge tone={meta.tone}>{meta.tag}</Badge>
+              {meta.title}
+            </h3>
+            {list.length ? (
+              <ol className="action-list">
+                {list.map((a, i) => (
+                  <ActionCard key={a.id} action={a} index={i} />
+                ))}
+              </ol>
+            ) : (
+              <p className="branch-none">Καμία ενέργεια σε αυτή την περίπτωση.</p>
+            )}
+          </section>
+        );
+      })}
     </div>
   );
 }

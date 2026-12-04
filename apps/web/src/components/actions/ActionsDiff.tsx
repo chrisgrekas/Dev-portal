@@ -1,5 +1,5 @@
 import type { RuleAction } from '../../api/types';
-import { ACTION_FIELDS } from '../../lib/actions';
+import { ACTION_FIELDS, BRANCH_META, BRANCHES, branchOf, inBranch } from '../../lib/actions';
 import { DiffView } from '../Code';
 import { Badge, Empty } from '../ui';
 
@@ -75,19 +75,21 @@ export function VersionDiff({ before, after, label: codeLabel }: { before: Versi
   return (
     <div className="version-diff">
       <ConditionDiff before={before.triggerCondition} after={after.triggerCondition} />
-      {withActions && <ActionsDiff before={before.actions ?? []} after={after.actions ?? []} />}
+      {withActions && <BranchedActionsDiff before={before.actions ?? []} after={after.actions ?? []} />}
       {withCode && <DiffView oldText={before.code} newText={after.code} label={withActions ? `Κώδικας · ${codeLabel ?? ''}` : codeLabel} />}
     </div>
   );
 }
 
-/** Diff ανά ενέργεια (ταίριασμα με το σταθερό id): μόνο όσες προστέθηκαν, αφαιρέθηκαν ή άλλαξαν. */
-export function ActionsDiff({ before, after }: { before: RuleAction[]; after: RuleAction[] }) {
+/** Τι άλλαξε ανάμεσα σε δύο λίστες ενεργειών. Όσες είναι στο skip (π.χ. μετακινήθηκαν σε άλλο κλάδο) αγνοούνται. */
+function computeDiff(before: RuleAction[], after: RuleAction[], skip: Set<string> = new Set()) {
   const oldById = new Map(before.map((a, i) => [a.id, { a, i }]));
   const newIds = new Set(after.map((a) => a.id));
   const changes: Change[] = [];
 
+  // οι δεικτες ειναι οι πραγματικες θεσεις στη λιστα (και με τις skip), για σωστη αριθμηση
   after.forEach((a, i) => {
+    if (skip.has(a.id)) return;
     const prev = oldById.get(a.id);
     if (!prev) changes.push({ kind: 'added', index: i, action: a });
     else if (serialize(prev.a) !== serialize(a)) {
@@ -95,13 +97,66 @@ export function ActionsDiff({ before, after }: { before: RuleAction[]; after: Ru
     }
   });
   before.forEach((a, i) => {
-    if (!newIds.has(a.id)) changes.push({ kind: 'removed', index: i, action: a });
+    if (!skip.has(a.id) && !newIds.has(a.id)) changes.push({ kind: 'removed', index: i, action: a });
   });
 
   // Άλλαξε μόνο η σειρά των κοινών ενεργειών;
-  const common = after.filter((a) => oldById.has(a.id)).map((a) => a.id);
-  const commonBefore = before.filter((a) => newIds.has(a.id)).map((a) => a.id);
+  const common = after.filter((a) => oldById.has(a.id) && !skip.has(a.id)).map((a) => a.id);
+  const commonBefore = before.filter((a) => newIds.has(a.id) && !skip.has(a.id)).map((a) => a.id);
   const reordered = common.join('|') !== commonBefore.join('|');
+  return { changes, reordered };
+}
+
+/**
+ * Diff ενεργειών χωρισμένο σε PASS / FAIL. Για rules χωρίς FAIL (σε καμία από τις δύο εκδόσεις) είναι
+ * ακριβώς το παλιό diff, χωρίς επικεφαλίδες. Ενέργεια που άλλαξε κλάδο φαίνεται μία φορά ως «μετακινήθηκε».
+ */
+function BranchedActionsDiff({ before, after }: { before: RuleAction[]; after: RuleAction[] }) {
+  if (![...before, ...after].some((a) => branchOf(a) === 'fail')) return <ActionsDiff before={before} after={after} />;
+
+  const prev = new Map(before.map((a) => [a.id, a]));
+  const moved = after.filter((a) => prev.has(a.id) && branchOf(prev.get(a.id)!) !== branchOf(a));
+  const skip = new Set(moved.map((a) => a.id));
+  const sections = BRANCHES.map((b) => ({ b, before: inBranch(before, b), after: inBranch(after, b) }))
+    .filter((x) => {
+      const d = computeDiff(x.before, x.after, skip);
+      return d.changes.length > 0 || d.reordered;
+    });
+
+  if (!moved.length && !sections.length) return <Empty title="Καμία αλλαγή στις ενέργειες" />;
+  return (
+    <div className="branch-diffs">
+      {moved.map((a) => {
+        const from = prev.get(a.id)!;
+        const index = inBranch(after, branchOf(a)).findIndex((x) => x.id === a.id);
+        return (
+          <section key={`m-${a.id}`} className="action-diff-block">
+            <h4 className="action-diff-title">
+              <span className="action-index">{index + 1}</span> {label(a)}{' '}
+              <span className="action-diff-tag changed">
+                μετακινήθηκε {BRANCH_META[branchOf(from)].tag} → {BRANCH_META[branchOf(a)].tag}
+              </span>
+            </h4>
+            {serialize(from) !== serialize(a) && <ChangedFields before={from} after={a} index={index} />}
+          </section>
+        );
+      })}
+      {sections.map(({ b, before: bb, after: aa }) => (
+        <section key={b} className={`branch-diff branch-${b}`}>
+          <h4 className="branch-title">
+            <Badge tone={BRANCH_META[b].tone}>{BRANCH_META[b].tag}</Badge>
+            {BRANCH_META[b].title}
+          </h4>
+          <ActionsDiff before={bb} after={aa} skip={skip} />
+        </section>
+      ))}
+    </div>
+  );
+}
+
+/** Diff ανά ενέργεια (ταίριασμα με το σταθερό id): μόνο όσες προστέθηκαν, αφαιρέθηκαν ή άλλαξαν. */
+export function ActionsDiff({ before, after, skip }: { before: RuleAction[]; after: RuleAction[]; skip?: Set<string> }) {
+  const { changes, reordered } = computeDiff(before, after, skip);
 
   const counts = {
     added: changes.filter((c) => c.kind === 'added').length,

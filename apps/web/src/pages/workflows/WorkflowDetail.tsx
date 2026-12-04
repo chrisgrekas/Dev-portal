@@ -144,8 +144,11 @@ function WorkflowPage({ id }: { id: number }) {
 // ---------- Διάγραμμα + λεπτομέρειες επιλεγμένου βήματος ----------
 function DiagramView({ graph }: { graph: WorkflowGraph }) {
   const { canEdit } = useAuth();
+  const ctx = useCustomerContext();
   const qc = useQueryClient();
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  // ?step=… (π.χ. από τη σελίδα ruleset) → ανοίγει με αυτό το status επιλεγμένο
+  const [params] = useSearchParams();
+  const [selectedId, setSelectedId] = useState<number | null>(() => Number(params.get('step')) || null);
   const selected = graph.nodes.find((n) => n.id === selectedId) ?? null;
   const key = ['workflow', graph.workflow.id, 'graph'];
   // δεξί κλικ σε βήμα -> μενού· από εκεί επεξεργασία / διαγραφή
@@ -183,6 +186,7 @@ function DiagramView({ graph }: { graph: WorkflowGraph }) {
         onResetLayout={canEdit ? () => layout.mutate(null) : undefined}
         onNodeMenu={canEdit ? (id, at) => setMenu({ id, ...at }) : undefined}
         onConnect={canEdit ? (fromStepId, toStepId) => connect.mutate({ fromStepId, toStepId }) : undefined}
+        rulesetHref={(id) => ctx.link(`/rulesets/${id}`)}
       />
       {menu && (
         <StepMenu
@@ -264,6 +268,11 @@ function StepRulesets({ node }: { node: GraphNode }) {
           <Link to={ctx.link(`/rulesets/${rs.id}`)} className="flow-ruleset-name mono">
             {rs.name}
           </Link>
+          {rs.applyOnlyOnValidStatus && (
+            <span className="badge-guard" title="Apply the set of rules only if the order has a valid status">
+              valid status
+            </span>
+          )}
           {rs.rules.length > 0 ? (
             <ol className="flow-rules">
               {rs.rules.map((r) => (
@@ -330,10 +339,16 @@ function StepPanel({ node, graph, onClose }: { node: GraphNode; graph: WorkflowG
 
 // ---------- Λίστα (κάθετη ροή) ----------
 function Flow({ graph }: { graph: WorkflowGraph }) {
+  // ?step=… → τονίζεται και φέρνεται στην οθόνη
+  const [params] = useSearchParams();
+  const focus = Number(params.get('step')) || null;
+  useEffect(() => {
+    if (focus) document.getElementById(`step-${focus}`)?.scrollIntoView({ block: 'center' });
+  }, [focus]);
   return (
     <ol className="flow">
       {graph.nodes.map((node, i) => (
-        <li key={node.id} className="flow-step">
+        <li key={node.id} id={`step-${node.id}`} className={`flow-step${node.id === focus ? ' flow-step-focus' : ''}`}>
           <div className="flow-marker" aria-hidden="true">
             <span className="flow-dot">{i + 1}</span>
             {i < graph.nodes.length - 1 && <span className="flow-line" />}

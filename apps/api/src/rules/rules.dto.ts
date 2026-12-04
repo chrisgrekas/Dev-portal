@@ -3,7 +3,7 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize, ArrayUnique, IsArray, IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, MaxLength, ValidateNested,
 } from 'class-validator';
-import { ACTION_LAYOUTS, ActionLayout } from '../db/schema';
+import { ACTION_LAYOUTS, ActionLayout, RULE_BRANCHES, RuleBranch } from '../db/schema';
 import { MAX } from '../common/limits';
 
 /** Μία ενέργεια (Action Card). Τα πεδία που χρησιμοποιούνται εξαρτώνται από το layout. */
@@ -11,6 +11,8 @@ import { MAX } from '../common/limits';
 export class RuleActionDto {
   @ApiProperty({ description: 'Σταθερό id από τον client (για diff ανά ενέργεια)' })
   @IsString() @IsNotEmpty() @MaxLength(64) id: string;
+  @ApiPropertyOptional({ enum: RULE_BRANCHES, default: 'pass', description: 'pass = όταν καλύπτονται τα κριτήρια, fail = όταν όχι' })
+  @IsOptional() @IsIn(RULE_BRANCHES) branch?: RuleBranch;
   @ApiProperty({ example: 'Call Up URL' }) @IsString() @IsNotEmpty() @MaxLength(80) typeName: string;
   @ApiProperty({ enum: ACTION_LAYOUTS }) @IsIn(ACTION_LAYOUTS) layout: ActionLayout;
   @ApiPropertyOptional({ example: 'Generate Token' }) @IsOptional() @IsString() @MaxLength(MAX.short) title?: string;
@@ -35,7 +37,10 @@ class VersionContent {
   @ApiPropertyOptional({ description: 'Ελεύθερος κώδικας (προαιρετικός όταν υπάρχουν actions)' })
   @IsOptional() @IsString() @MaxLength(MAX.long) code?: string;
   @ApiPropertyOptional({ example: 'Status = Deeplink Completed' }) @IsOptional() @IsString() @MaxLength(MAX.text) triggerCondition?: string;
-  @ApiPropertyOptional({ type: [RuleActionDto], description: 'Ενέργειες με σειρά εκτέλεσης' })
+  @ApiPropertyOptional({
+    type: [RuleActionDto],
+    description: 'Ενέργειες με σειρά εκτέλεσης μέσα σε κάθε κλάδο (branch pass/fail). Αποθηκεύονται πρώτα τα pass, μετά τα fail.',
+  })
   // το @ValidateNested μαζι με το @Type χρειαζονται και τα δυο, αλιως δεν ελεγχει τα αντικειμενα μεσα στον πινακα
   // (αυτο δεν το ηξερα και περναγαν τα παντα)
   @IsOptional() @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => RuleActionDto)

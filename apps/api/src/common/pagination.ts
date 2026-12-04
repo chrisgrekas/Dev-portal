@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsInt, IsOptional, IsString, Max, Min, MaxLength } from 'class-validator';
+import { IsArray, IsBoolean, IsInt, IsOptional, IsString, Max, Min, MaxLength } from 'class-validator';
 import { MAX } from './limits';
 
 // Κοινά query params για όλες τις λίστες: σελίδα, μέγεθος, αναζήτηση, φίλτρα
@@ -17,6 +17,11 @@ export class ListQuery {
 
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt()
   customerId?: number;
+
+  @ApiPropertyOptional({ description: 'Πολλοί πελάτες, χωρισμένοι με κόμμα (π.χ. 1,4) — αρκεί να ανήκει σε έναν' })
+  // ?customerIds=1,4 → [1, 4]
+  @IsOptional() @Transform(({ value }) => String(value).split(',').filter(Boolean).map(Number)) @IsArray() @IsInt({ each: true })
+  customerIds?: number[];
 
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt()
   environmentId?: number;

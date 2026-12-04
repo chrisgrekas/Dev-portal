@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { RuleRef } from '../../api/types';
+import type { RuleChainRef } from '../../api/types';
 import { useCustomerContext } from '../../lib/customer';
 
 const VISIBLE = 3;
 
-function Pills({ rules }: { rules: RuleRef[] }) {
+function Pills({ rules, incoming }: { rules: RuleChainRef[]; incoming?: boolean }) {
   const ctx = useCustomerContext();
   const [expanded, setExpanded] = useState(false);
   if (!rules.length) return <span className="chain-none">—</span>;
@@ -13,11 +13,19 @@ function Pills({ rules }: { rules: RuleRef[] }) {
   const hidden = rules.length - shown.length;
   return (
     <span className="chain-pills">
-      {shown.map((r) => (
-        <Link key={r.id} to={ctx.link(`/rules/${r.id}`)} className="chain-pill mono" title={r.name}>
-          {r.name}
-        </Link>
-      ))}
+      {shown.map((r) => {
+        // μονο απο FAIL: η κληση γινεται μονο οταν ΔΕΝ καλυπτονται τα κριτηρια (του rule που καλει)
+        const failOnly = r.branches?.length > 0 && !r.branches.includes('pass');
+        const title = failOnly
+          ? `${r.name} — ${incoming ? 'το καλεί' : 'καλείται'} μόνο όταν ΔΕΝ καλύπτονται τα κριτήρια (FAIL)`
+          : r.name;
+        return (
+          <Link key={r.id} to={ctx.link(`/rules/${r.id}`)} className="chain-pill mono" title={title}>
+            {r.name}
+            {failOnly && <span className="chain-branch">FAIL</span>}
+          </Link>
+        );
+      })}
       {hidden > 0 && (
         <button type="button" className="chain-more" onClick={() => setExpanded(true)} aria-label={`Εμφάνιση ακόμα ${hidden}`}>
           +{hidden}
@@ -31,13 +39,13 @@ function Pills({ rules }: { rules: RuleRef[] }) {
  * Αλυσίδα εκτέλεσης: ποια rules καλούν αυτό ← [τρέχον] → ποια καλεί.
  * Δεν πιάνει καθόλου χώρο όταν δεν υπάρχουν συνδέσεις.
  */
-export function RuleChain({ name, calls, calledBy }: { name: string; calls: RuleRef[]; calledBy: RuleRef[] }) {
+export function RuleChain({ name, calls, calledBy }: { name: string; calls: RuleChainRef[]; calledBy: RuleChainRef[] }) {
   if (!calls.length && !calledBy.length) return null;
   return (
     <nav className="rule-chain" aria-label="Αλυσίδα εκτέλεσης">
       <div className="chain-zone chain-in">
         <span className="chain-label">← Καλείται από</span>
-        <Pills rules={calledBy} />
+        <Pills rules={calledBy} incoming />
       </div>
       <div className="chain-zone chain-current">
         <span className="chain-pill chain-self mono" aria-current="page">

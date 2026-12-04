@@ -113,6 +113,62 @@
       "when": 1796129115574,
       "tag": "0015_role_sales",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796295157778,
+      "tag": "0016_products",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796296671846,
+      "tag": "0017_customer_description",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796298909130,
+      "tag": "0018_rule_action_branch",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796385349026,
+      "tag": "0019_ruleset_myclaim_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796388396556,
+      "tag": "0020_ruleset_free_text",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796388419485,
+      "tag": "0021_ruleset_drop_all_workflows",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796391437645,
+      "tag": "0022_ruleset_automatic",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796392712686,
+      "tag": "0023_ruleset_status_split",
+      "breakpoints": true
     }
   ]
 }

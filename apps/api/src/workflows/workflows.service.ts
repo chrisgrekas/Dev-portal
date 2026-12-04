@@ -60,6 +60,26 @@ export class WorkflowsService {
   }
 
   /**
+   * Workflow statuses (= βήματα) για επιλογή σε ruleset: όλα τα βήματα των workflows των πελατών
+   * (χωρίς πελάτες → των workflows που δεν είναι αιτήματος), με το workflow τους.
+   */
+  async searchSteps(q: ListQuery) {
+    const where = and(
+      q.search ? ilike(workflowSteps.name, `%${q.search}%`) : undefined,
+      q.customerIds?.length
+        ? exists(this.db.select().from(workflowCustomers)
+          .where(and(eq(workflowCustomers.workflowId, workflows.id), inArray(workflowCustomers.customerId, q.customerIds))))
+        : isNull(workflows.requestId),
+    );
+    const rows = await this.db
+      .select({ id: workflowSteps.id, name: workflowSteps.name, workflowId: workflows.id, workflowName: workflows.name })
+      .from(workflowSteps).innerJoin(workflows, eq(workflows.id, workflowSteps.workflowId))
+      .where(where).orderBy(workflows.name, workflowSteps.order, workflowSteps.id)
+      .limit(q.pageSize).offset(offset(q));
+    return rows.map((r) => ({ id: r.id, name: r.name, workflow: { id: r.workflowId, name: r.workflowName } }));
+  }
+
+  /**
    * Ο γράφος για το frontend (Cytoscape): nodes = βήματα, edges = μεταβάσεις,
    * και για κάθε βήμα τα rulesets που τρέχουν εκεί με τα rules τους (με σειρά).
    */
@@ -76,7 +96,7 @@ export class WorkflowsService {
     const rows = await this.db
       .select({
         stepId: rulesetSteps.stepId,
-        rulesetId: rulesets.id, rulesetName: rulesets.name,
+        rulesetId: rulesets.id, rulesetName: rulesets.name, rulesetGuard: rulesets.applyOnlyOnValidStatus,
         ruleId: rules.id, ruleName: rules.name, ruleDescription: rules.description, ruleOrder: rulesetRules.order,
       })
       .from(rulesetSteps)
@@ -88,11 +108,11 @@ export class WorkflowsService {
 
     // εδω ομαδοποιουμε τις γραμμες: για καθε βημα ενα map απο rulesets, και καθε ruleset εχει τα rules του
     // το Map κραταει την σειρα που μπηκαν τα πραγματα, για αυτο δεν χαλαει η ταξινομηση
-    const byStep = new Map<number, Map<number, { id: number; name: string; rules: any[] }>>();
+    const byStep = new Map<number, Map<number, { id: number; name: string; applyOnlyOnValidStatus: boolean; rules: any[] }>>();
     for (const r of rows) {
       const sets = byStep.get(r.stepId) ?? new Map();
       byStep.set(r.stepId, sets);
-      const set = sets.get(r.rulesetId) ?? { id: r.rulesetId, name: r.rulesetName, rules: [] };
+      const set = sets.get(r.rulesetId) ?? { id: r.rulesetId, name: r.rulesetName, applyOnlyOnValidStatus: r.rulesetGuard, rules: [] };
       sets.set(r.rulesetId, set);
       // αν το ruleset δεν εχει rules το ruleId ειναι null απο το leftJoin, οποτε δεν το βαζουμε
       if (r.ruleId) set.rules.push({ id: r.ruleId, name: r.ruleName, description: r.ruleDescription, order: r.ruleOrder });

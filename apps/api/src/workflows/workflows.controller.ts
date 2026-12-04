@@ -61,3 +61,12 @@ export class WorkflowsController {
     return this.svc.addTransition(id, dto, authorOf(p));
   }
 }
+
+// GET /workflow-steps?customerIds=3&search=τελ — οι workflow statuses για επιλογή σε ruleset
+@ApiTags('workflows') @ApiCookieAuth() @ApiSecurity('api-key')
+@Controller('workflow-steps')
+export class WorkflowStepsController {
+  constructor(private svc: WorkflowsService) {}
+  @Get() @ApiOperation({ summary: 'Βήματα (statuses) των workflows ενός ή περισσότερων πελατών' })
+  search(@Query() q: ListQuery) { return this.svc.searchSteps(q); }
+}

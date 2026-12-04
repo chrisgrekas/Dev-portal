@@ -49,7 +49,19 @@ function RulesetPage({ id }: { id: number }) {
       <PageHeader
         back={ctx.back}
         title={<span className="mono">{rs.name}</span>}
-        subtitle={rs.description}
+        subtitle={
+          rs.applyOnlyOnValidStatus ? (
+            <>
+              {rs.description}
+              {rs.description ? ' ' : ''}
+              <span className="badge-guard" title="Apply the set of rules only if the order has a valid status">
+                Μόνο με valid status
+              </span>
+            </>
+          ) : (
+            rs.description
+          )
+        }
         actions={
           canEdit && (
             <>
@@ -64,15 +76,32 @@ function RulesetPage({ id }: { id: number }) {
         }
       />
 
-      {rs.trigger && (
-        <div className="trigger-card">
-          <span className="trigger-label">Πότε τρέχει</span>
-          <p className="trigger-text">{rs.trigger}</p>
-        </div>
-      )}
+      <dl className="meta">
+        {(
+          [
+            ['Network', rs.network],
+            ['Trigger', rs.triggerType],
+            ['Moment', rs.moment],
+            ['Valid for', rs.validFor],
+            ['Rule set library', rs.library],
+            ['Workflows', rs.workflows],
+            ['Triggering roles', rs.triggeringRoles],
+            ['Clear traffic light', rs.clearTrafficLight ? 'Ναι' : 'Όχι'],
+            ['Relevant for invoicing', rs.relevantForInvoicing ? 'Ναι' : 'Όχι'],
+            ['Only on valid status', rs.applyOnlyOnValidStatus ? 'Ναι' : 'Όχι'],
+            ['Event', rs.trigger],
+            ['Αυτόματα', rs.automatic ? 'Ναι' : 'Όχι'],
+          ] as const
+        ).map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value || '—'}</dd>
+          </div>
+        ))}
+      </dl>
 
       {rs.customers.length > 0 && (
-        <Section title="Πελάτες">
+        <Section title="Πελάτης">
           <ul className="list">
             {rs.customers.map((c) => (
               <li key={c.id}>
@@ -110,22 +139,31 @@ function RulesetPage({ id }: { id: number }) {
         )}
       </Section>
 
-      <Section title="Τρέχει στα βήματα">
+      <Section
+        title="Workflow statuses"
+        actions={<span className="section-note">συνδέονται αυτόματα με το workflow</span>}
+      >
         {byWorkflow.size === 0 ? (
-          <Empty title="Δεν έχει συνδεθεί με βήμα workflow">
-            {rs.trigger ? 'Τρέχει εκτός αλλαγών κατάστασης — δες «Πότε τρέχει».' : undefined}
+          <Empty title="Δεν έχει συνδεθεί με status workflow">
+            {rs.trigger ? 'Τρέχει σε event — δες «Event».' : undefined}
           </Empty>
         ) : (
           <ul className="list">
             {[...byWorkflow.entries()].map(([wid, g]) => (
-              <li key={wid}>
-                <Link to={ctx.link(`/workflows/${wid}`)} className="list-row">
-                  <div className="list-main">
-                    <div className="list-title">{g.name}</div>
-                    <div className="list-sub">{g.steps.map((s) => s.name).join(' · ')}</div>
+              <li key={wid} className="list-row status-row">
+                <div className="list-main">
+                  <Link to={ctx.link(`/workflows/${wid}`)} className="list-title">
+                    {g.name}
+                  </Link>
+                  <div className="status-chips">
+                    {g.steps.map((s) => (
+                      // ανοίγει το workflow με το status επιλεγμένο
+                      <Link key={s.id} to={ctx.link(`/workflows/${wid}?step=${s.id}`)} className="chip chip-link">
+                        {s.name}
+                      </Link>
+                    ))}
                   </div>
-                  <Icon name="chevron" />
-                </Link>
+                </div>
               </li>
             ))}
           </ul>
