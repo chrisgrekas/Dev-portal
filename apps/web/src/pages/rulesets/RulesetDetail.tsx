@@ -36,6 +36,7 @@ function RulesetPage({ id }: { id: number }) {
     );
 
   const rs = query.data;
+  const myclaimStatuses = (rs.extra?.myclaim?.statuses ?? []).map((s) => (typeof s === 'number' ? `#${s}` : (s.name ?? `#${s.id}`)));
   // Ομαδοποίηση βημάτων ανά workflow
   const byWorkflow = new Map<number, { name: string; steps: { id: number; name: string }[] }>();
   for (const s of rs.steps) {
@@ -91,6 +92,7 @@ function RulesetPage({ id }: { id: number }) {
             ['Only on valid status', rs.applyOnlyOnValidStatus ? 'Ναι' : 'Όχι'],
             ['Event', rs.trigger],
             ['Αυτόματα', rs.automatic ? 'Ναι' : 'Όχι'],
+            ['myClaim ID', rs.myclaimId],
           ] as const
         ).map(([label, value]) => (
           <div key={label}>
@@ -143,6 +145,16 @@ function RulesetPage({ id }: { id: number }) {
         title="Workflow statuses"
         actions={<span className="section-note">συνδέονται αυτόματα με το workflow</span>}
       >
+        {myclaimStatuses.length > 0 && (
+          <div className="rs-myclaim-statuses">
+            <span className="section-note">Στο myClaim</span>
+            {myclaimStatuses.map((s) => (
+              <span key={s} className="chip">
+                {s}
+              </span>
+            ))}
+          </div>
+        )}
         {byWorkflow.size === 0 ? (
           <Empty title="Δεν έχει συνδεθεί με status workflow">
             {rs.trigger ? 'Τρέχει σε event — δες «Event».' : undefined}

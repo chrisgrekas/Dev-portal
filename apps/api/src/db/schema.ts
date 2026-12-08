@@ -184,6 +184,8 @@ export const rulesets = pgTable('rulesets', {
   automatic: boolean('automatic').notNull().default(false),
   // «Apply the set of rules only if the order has a valid status» — φρουρός εκτέλεσης
   applyOnlyOnValidStatus: boolean('apply_only_on_valid_status').notNull().default(false),
+  myclaimId: text('myclaim_id').unique(), // ταίριασμα στην εισαγωγή από myClaim
+  extra: jsonb('extra'), // extra.myclaim: ό,τι δεν έχει δικό του πεδίο (π.χ. ids των statuses)
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });

@@ -16,11 +16,11 @@ const ACTION_KEYS = [
   'content', 'targetRuleId', 'targetRuleName', 'statusName', 'conditionNote',
 ] as const;
 
-type VersionContent = { code: string; triggerCondition: string | null; actions: RuleAction[] | null };
+export type VersionContent = { code: string; triggerCondition: string | null; actions: RuleAction[] | null };
 
 /** JSON με ταξινομημένα κλειδιά: το jsonb της Postgres δεν κρατά τη σειρά των κλειδιών. */
 // παραδειγμα: {b:1, a:2} και {a:2, b:1} δινουν το ιδιο string, ετσι μπορουμε να τα συγκρινουμε
-function stable(v: unknown): string {
+export function stable(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`;
   if (v && typeof v === 'object') {
     return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`).join(',')}}`;
@@ -47,7 +47,7 @@ export function withBranches<T extends { actions: RuleAction[] | null }>(v: T): 
 }
 
 // ελεγχει αν δυο εκδοσεις ειναι ακριβως ιδιες (για να μην φτιαχνουμε αδικα καινουργια εκδοση)
-const sameContent = (a: VersionContent, b: VersionContent) =>
+export const sameContent = (a: VersionContent, b: VersionContent) =>
   a.code === b.code && (a.triggerCondition ?? null) === (b.triggerCondition ?? null) && stable(a.actions ?? null) === stable(b.actions ?? null);
 
 @Injectable()
@@ -155,7 +155,7 @@ export class RulesService {
    * Κανονικοποιεί το περιεχόμενο μιας έκδοσης: κενά → null, ενέργειες σε σταθερή μορφή,
    * και το όνομα του rule στα «Apply Rule» από τη βάση (όχι από τον client).
    */
-  private async normalize(dto: { code?: string; triggerCondition?: string; actions?: Partial<RuleAction>[] }): Promise<VersionContent> {
+  async normalize(dto: { code?: string; triggerCondition?: string; actions?: Partial<RuleAction>[] }): Promise<VersionContent> {
     // αν δεν εχει κωδικα βαζουμε κενο string γιατι η στηλη ειναι notNull
     const code = dto.code ?? '';
     const triggerCondition = dto.triggerCondition?.trim() || null;

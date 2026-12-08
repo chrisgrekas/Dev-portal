@@ -743,6 +743,215 @@ describe('Dev Portal API', () => {
     });
   });
 
+  describe('myClaim rules import', () => {
+    const server = () => app.getHttpServer();
+    const num = '7300001';
+    let customerId: number;
+    const http = (identifier: string, over = {}) => ({
+      asynchronous: false, breakOnFailure: true, automatedStrategy: 'CallUrlStrategy',
+      params: { definitions: [], values: { url: 'https://api.example.com/x?code=fake-code', http_methods: ['2'], http_header: '{"x-functions-key":"fake-key"}', requestParams: '{"vin":"1"}', responseMap: 'return r;', identifier, timeout: 30, ...over } },
+    });
+    const rule = (id: number, over = {}) => ({
+      id, name: `MC rule ${id}`, uuid: `u-${id}`, owner_id: 5, active: true, categories: {}, networkTypes: {},
+      condition: { filter: [{ operator: 'isNotNull', operands: [{ field: 'link', entity: 'FieldSet.1' }] }] },
+      passed: [http('Get data')], failed: [{ automatedStrategy: 'SendMailStrategy', params: { values: { to: 'a@example.com' } } }], ...over,
+    });
+    const file = (rules: unknown[], over = {}) =>
+      Buffer.from(JSON.stringify({ format: 'devportal-myclaim-rules', version: 2, statuses: [{ id: 555, name: 'Τιμολόγια' }, { id: 556, name: 'Αρχική' }], customerNumber: num, exportedAt: '2026-01-01T00:00:00Z', warnings: [], rules, ...over }));
+    const preview = (buf: Buffer, n = num) =>
+      request(server()).post('/api/v1/rules/myclaim-import/preview').set(auth()).field('customerNumber', n).attach('file', buf, 'x.json');
+    const apply = (buf: Buffer, token: string, selected: string) =>
+      request(server()).post('/api/v1/rules/myclaim-import').set(auth()).field('customerNumber', num)
+        .field('token', token).field('selected', selected).field('reason', 'από myClaim').attach('file', buf, 'x.json');
+    const run = async (buf: Buffer, selected: string) => apply(buf, (await preview(buf).expect(200)).body.token, selected).expect(200);
+    const byMyclaimId = async (id: string) => {
+      const list = await request(server()).get(`/api/v1/rules?customerId=${customerId}&pageSize=100`).set(auth()).expect(200);
+      const r = list.body.items.find((x: any) => x.myclaimId === id);
+      return r && (await request(server()).get(`/api/v1/rules/${r.id}`).set(auth()).expect(200)).body;
+    };
+
+    beforeAll(async () => {
+      customerId = (await request(server()).post('/api/v1/customers').set(auth()).send({ name: 'MC import', customerNumber: num, type: 'insurance' }).expect(201)).body.id;
+    });
+
+    it('preview writes nothing; apply creates only the selected rules, exactly as in myClaim', async () => {
+      const buf = file([rule(901), rule(902, { active: false })]);
+      const p = await preview(buf).expect(200);
+      expect(p.body.items.map((i: any) => [i.myclaimId, i.status, i.active, i.actionCount])).toEqual([['901', 'new', true, 2], ['902', 'new', false, 2]]);
+      expect(await byMyclaimId('901')).toBeUndefined();
+
+      expect((await apply(buf, p.body.token, '901').expect(200)).body).toEqual({ created: 1, updated: 0 });
+      const r = await byMyclaimId('901');
+      expect(await byMyclaimId('902')).toBeUndefined();
+      expect(r).toMatchObject({ source: 'sync', name: 'MC rule 901', currentVersion: { version: 1, source: 'sync', triggerCondition: 'FieldSet.1.link isNotNull' } });
+      expect(r.extra.myclaim).toMatchObject({ uuid: 'u-901', active: true });
+      const [pass, fail] = r.currentVersion.actions;
+      expect(pass).toMatchObject({ branch: 'pass', typeName: 'Call Up URL', layout: 'http', title: 'Get data', method: 'myClaim #2', request: '{"vin":"1"}', response: 'return r;' });
+      expect(r.extra.myclaim.actionOptions[pass.id]).toEqual({ breakOnFailure: true, timeout: 30 });
+      expect(fail).toMatchObject({ branch: 'fail', typeName: 'SendMail', layout: 'code' });
+      expect(JSON.parse(fail.content)).toEqual({ to: 'a@example.com' });
+      expect(pass).toMatchObject({ url: 'https://api.example.com/x?code=fake-code', headers: '{"x-functions-key":"fake-key"}' });
+    });
+
+    it('same file again changes nothing; a description written in the portal survives an update', async () => {
+      expect((await preview(file([rule(901)])).expect(200)).body.items[0]).toMatchObject({ status: 'same', changes: [] });
+      const r = await byMyclaimId('901');
+      const actions = r.currentVersion.actions.map((a: any, i: number) => (i ? a : { ...a, description: 'Δική μου περιγραφή' }));
+      await request(server()).post(`/api/v1/rules/${r.id}/versions`).set(auth())
+        .send({ triggerCondition: r.currentVersion.triggerCondition, actions, reason: 'περιγραφή' }).expect(201);
+      expect((await preview(file([rule(901)])).expect(200)).body.items[0].status).toBe('same');
+
+      // νέα ενέργεια στην αρχή: η περιγραφή μένει στη σωστή ενέργεια
+      const changed = file([rule(901, { name: 'MC renamed', passed: [http('Token'), http('Get data')] })]);
+      const p = await preview(changed).expect(200);
+      expect(p.body.items[0]).toMatchObject({ status: 'changed', ruleId: r.id });
+      expect(p.body.items[0].changes).toEqual(expect.arrayContaining(['Νέα έκδοση v3', 'Όνομα: MC rule 901 → MC renamed']));
+      expect((await run(changed, '901')).body).toEqual({ created: 0, updated: 1 });
+      const after = await byMyclaimId('901');
+      expect(after.name).toBe('MC renamed');
+      expect(after.currentVersion.version).toBe(3);
+      expect(after.currentVersion.actions.map((a: any) => [a.title, a.description])).toEqual([['Token', undefined], ['Get data', 'Δική μου περιγραφή'], [undefined, undefined]]);
+    });
+
+    it('409 when the data changed since the preview, and nothing is written', async () => {
+      const buf = file([rule(903)]);
+      const { token } = (await preview(buf).expect(200)).body;
+      await apply(buf, token, '903').expect(200);
+      await apply(buf, token, '903').expect(409);
+      await apply(file([rule(904)]), token, '904').expect(409); // άλλο αρχείο με παλιό token
+      expect(await byMyclaimId('904')).toBeUndefined();
+    });
+
+    it('links a rule that belongs to another customer, keeping the old link', async () => {
+      const other = await request(server()).post('/api/v1/customers').set(auth()).send({ name: 'MC other', customerNumber: '7300002', type: 'insurance' }).expect(201);
+      await request(server()).post('/api/v1/rules').set(auth()).send({ name: 'x', myclaimId: '905', code: 'old code', customerIds: [other.body.id] }).expect(201);
+      const p = await preview(file([rule(905)])).expect(200);
+      expect(p.body.items[0].notes.join()).toContain('MC other');
+      await run(file([rule(905)]), '905');
+      const r = await byMyclaimId('905');
+      expect(r.customers.map((c: any) => c.customerNumber).sort()).toEqual([num, '7300002']);
+      expect(r.currentVersion).toMatchObject({ version: 2, code: 'old code' });
+    });
+
+    it('warns about a manual rule with the same name', async () => {
+      await request(server()).post('/api/v1/rules').set(auth()).send({ name: 'mc rule 906', customerIds: [customerId] }).expect(201);
+      expect((await preview(file([rule(906)])).expect(200)).body.items[0].notes.join()).toContain('ίδιο όνομα');
+    });
+
+    describe('rulesets', () => {
+      const set = (id: number, rules: number[], over = {}) => ({
+        id, rules, statuses: [555], events: [], owner_id: 5, name: `RS ${id}`, uuid: `s-${id}`, active: true, triggeredOnStatus: true, onStatusesOnly: false,
+        clearTrafficLight: true, ignoreWorkflows: 'ALL', accounting: false, category: 'BASIC', billingRoles: ['REPAIRER'], networkTypes: ['DATHELLAS'],
+        visibility: 'PRIVATE', periodicity: 'NONE', eventMoment: 'beforeAction', triggerType: 'EVENT', triggeringRolesType: 'ALL', asActionButton: false, ...over,
+      });
+      const applySets = async (buf: Buffer, selected: string, selectedRulesets: string) =>
+        request(server()).post('/api/v1/rules/myclaim-import').set(auth()).field('customerNumber', num).field('token', (await preview(buf).expect(200)).body.token)
+          .field('selected', selected).field('selectedRulesets', selectedRulesets).field('reason', 'από myClaim').attach('file', buf, 'x.json');
+      const find = async (id: string) => {
+        const row = (await db.execute(sql`select id from rulesets where myclaim_id = ${id}`)).rows[0];
+        return row && (await request(server()).get(`/api/v1/rulesets/${row.id}`).set(auth()).expect(200)).body;
+      };
+
+      it('creates the ruleset with its rules in order, never without them', async () => {
+        const buf = file([rule(921), rule(920)], { rulesets: [set(920, [921, 920])] }); // ίδιο id με rule: ξεχωριστοί αριθμοί
+        const p = await preview(buf).expect(200);
+        expect(p.body.rulesets[0]).toMatchObject({ myclaimId: '920', status: 'new', ruleCount: 2, needs: ['921', '920'] });
+        expect((await applySets(buf, '921', '920')).status).toBe(400);
+        expect((await applySets(buf, '', '')).status).toBe(400);
+        expect(await byMyclaimId('921')).toBeUndefined();
+
+        const res = await applySets(buf, '921,920', '920');
+        expect([res.status, res.body]).toEqual([200, { created: 3, updated: 0 }]);
+        const rs = await find('920');
+        expect(rs).toMatchObject({
+          name: 'RS 920', network: 'DAT Hellas', triggerType: 'triggered by an event', moment: 'before the action', validFor: 'me', library: 'Basic',
+          workflows: 'Apply to all workflows', triggeringRoles: 'All available roles', clearTrafficLight: true, relevantForInvoicing: false,
+          automatic: true, applyOnlyOnValidStatus: false, trigger: null,
+        });
+        expect(rs.rules.map((r: any) => r.name)).toEqual(['MC rule 921', 'MC rule 920']);
+        expect(rs.customers.map((c: any) => c.customerNumber)).toEqual([num]);
+        expect(rs.extra.myclaim).toMatchObject({ active: true, statuses: [{ id: '555', name: 'Τιμολόγια' }], billingRoles: ['REPAIRER'], uuid: 's-920' });
+        expect((await preview(buf).expect(200)).body.rulesets[0]).toMatchObject({ status: 'same', needs: [] });
+      });
+
+      it('updates order and settings, keeping description, event and workflow steps written in the portal', async () => {
+        const rs = await find('920');
+        const wf = await request(server()).post('/api/v1/workflows').set(auth()).send({ name: 'MC wf', trigger: 'x', customerIds: [customerId] }).expect(201);
+        const step = await request(server()).post(`/api/v1/workflows/${wf.body.id}/steps`).set(auth()).send({ name: 'Δικό μου βήμα' }).expect(201);
+        await request(server()).patch(`/api/v1/rulesets/${rs.id}`).set(auth())
+          .send({ description: 'δική μου', trigger: 'onUpload', stepIds: [step.body.id], reason: 'x' }).expect(200);
+        expect((await preview(file([], { rulesets: [set(920, [921, 920])] })).expect(200)).body.rulesets[0].status).toBe('same');
+
+        const buf = file([], { rulesets: [set(920, [920, 921], { eventMoment: 'somethingNew', accounting: true })] });
+        expect((await preview(buf).expect(200)).body.rulesets[0].changes)
+          .toEqual(['Moment: before the action → somethingNew', 'Relevant for invoicing: Όχι → Ναι', 'Rules ή σειρά τους']);
+        expect((await applySets(buf, '', '920')).body).toEqual({ created: 0, updated: 1 });
+        const after = await find('920');
+        expect(after).toMatchObject({ id: rs.id, description: 'δική μου', trigger: 'onUpload', moment: 'somethingNew', relevantForInvoicing: true });
+        expect(after.rules.map((r: any) => r.name)).toEqual(['MC rule 920', 'MC rule 921']);
+        expect(after.steps.map((s: any) => s.id)).toEqual([step.body.id]);
+      });
+
+      it('links statuses to same-name steps of the customer, and unlinks only what myClaim removed', async () => {
+        const wf = await request(server()).post('/api/v1/workflows').set(auth()).send({ name: 'MC flow', trigger: 'x', customerIds: [customerId] }).expect(201);
+        const foreign = await request(server()).post('/api/v1/workflows').set(auth()).send({ name: 'MC foreign', trigger: 'x' }).expect(201);
+        const step = async (w: number, name: string) => (await request(server()).post(`/api/v1/workflows/${w}/steps`).set(auth()).send({ name }).expect(201)).body.id;
+        const [inv, first, own] = [await step(wf.body.id, 'ΤΙΜΟΛΟΓΙΑ'), await step(wf.body.id, 'Αρχική'), await step(wf.body.id, 'Άλλο')];
+        await step(foreign.body.id, 'Τιμολόγια');
+        const stepsOf = async () => (await find('940')).steps.map((s: any) => s.id).sort((a: number, b: number) => a - b);
+
+        await applySets(file([], { rulesets: [set(940, [921], { statuses: [555, 777] })] }), '', '940');
+        expect(await stepsOf()).toEqual([inv]);
+        expect((await find('940')).extra.myclaim.statuses).toEqual([{ id: '555', name: 'Τιμολόγια' }, { id: '777', name: null }]);
+        await request(server()).patch(`/api/v1/rulesets/${(await find('940')).id}`).set(auth()).send({ stepIds: [inv, own], reason: 'x' }).expect(200);
+
+        await applySets(file([], { rulesets: [set(940, [921], { statuses: [556] })] }), '', '940');
+        expect(await stepsOf()).toEqual([first, own]);
+        // όχι σε όλα τα workflows: δεν μαντεύουμε σε ποια
+        await applySets(file([], { rulesets: [set(941, [921], { ignoreWorkflows: 'SOME' })] }), '', '941');
+        expect((await find('941')).steps).toEqual([]);
+      });
+
+      it('shows the status name in rules that change the status', async () => {
+        const to = (...setStatus: number[]) => ({ automatedStrategy: 'SetStatusStrategy', params: { values: { setStatus, respectWorkflow: true } } });
+        await run(file([rule(950, { passed: [to(556), to(777)], failed: [] })]), '950');
+        const r = await byMyclaimId('950');
+        expect(r.currentVersion.actions.map((a: any) => [a.typeName, a.layout, a.statusName]))
+          .toEqual([['Change Status', 'status', 'Αρχική'], ['Change Status', 'status', 'myClaim #777']]);
+        expect(r.extra.myclaim.actionOptions[r.currentVersion.actions[0].id]).toEqual({ setStatus: [556], respectWorkflow: true });
+      });
+
+      it('flags missing rules and same-name manual rulesets; myClaim ID is unique', async () => {
+        const manual = await request(server()).post('/api/v1/rulesets').set(auth()).send({ name: 'rs 931', customerIds: [customerId] }).expect(201);
+        const buf = file([], { rulesets: [set(930, [999999]), set(931, [921])] });
+        const p = await preview(buf).expect(200);
+        expect(p.body.rulesets.map((r: any) => r.status)).toEqual(['error', 'new']);
+        expect(p.body.rulesets[0].notes.join()).toContain('999999');
+        expect(p.body.rulesets[1].notes.join()).toContain('ίδιο όνομα');
+        expect((await applySets(buf, '', '930')).status).toBe(400);
+        await request(server()).patch(`/api/v1/rulesets/${manual.body.id}`).set(auth()).send({ myclaimId: '920', reason: 'x' }).expect(409);
+        await request(server()).patch(`/api/v1/rulesets/${manual.body.id}`).set(auth()).send({ myclaimId: '931', reason: 'x' }).expect(200);
+        expect((await preview(buf).expect(200)).body.rulesets[1]).toMatchObject({ status: 'changed', rulesetId: manual.body.id });
+      });
+    });
+
+    it('rejects wrong files, wrong customer, unusable rules and viewers', async () => {
+      await preview(Buffer.from('not json')).expect(400);
+      await preview(Buffer.from('{"rules":[]}')).expect(400);
+      await preview(file([rule(1), rule(1)])).expect(400);
+      expect((await preview(file([rule(1)], { version: 1 })).expect(400)).body.message).toContain('παλιό σελιδοδείκτη');
+      await preview(file([rule(1)], { customerNumber: '7300002' })).expect(400);
+      await preview(file([rule(1)]), '9999999').expect(404);
+      await request(server()).post('/api/v1/rules/myclaim-import/preview').set(auth()).field('customerNumber', num).expect(400);
+      const bad = file([{ id: 907, name: 'only list data' }, rule(908, { passed: [http('x', { url: `https://${'a'.repeat(3000)}` })] })]);
+      const p = await preview(bad).expect(200);
+      expect(p.body.items.map((i: any) => i.status)).toEqual(['error', 'error']);
+      await apply(bad, p.body.token, '907').expect(400);
+      const key = (await request(server()).post('/api/v1/api-keys').set(auth()).send({ name: 'mc-viewer' }).expect(201)).body.key;
+      await request(server()).post('/api/v1/rules/myclaim-import/preview').set('X-API-Key', key).field('customerNumber', num).attach('file', file([]), 'x.json').expect(403);
+    });
+  });
+
   describe('markdown convert (.md / .docx)', () => {
     const server = () => app.getHttpServer();
     const convert = (buf: Buffer, name: string) => request(server()).post('/api/v1/markdown/convert').set(auth()).attach('file', buf, name);

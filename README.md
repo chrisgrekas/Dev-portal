@@ -36,6 +36,19 @@
 - Οι εκδόσεις μένουν αμετάβλητες (trigger στη βάση, όπως πάντα).
 - **Αλυσίδα εκτέλεσης:** στη σελίδα κάθε rule, μπάρα «Καλείται από · [rule] · Καλεί», από τα Apply Rule της **νεότερης** έκδοσης κάθε rule (υπολογίζεται on-the-fly· `GET /rules/:id` -> `calls`, `calledBy`). Μετράνε και τα Apply Rule του FAIL· όσα rules συνδέονται μόνο από FAIL έχουν ένδειξη `FAIL` (`calls` / `calledBy` -> `branches`).
 
+### Rules και rulesets από το myClaim (δοκιμαστικό)
+Στον πελάτη, tab Rules ή Rulesets -> «Εισαγωγή από myClaim» (editors/admins). Ένας πελάτης τη φορά, χωρίς workflows.
+
+1. Ο σελιδοδείκτης «Εξαγωγή από myClaim» τρέχει στη σελίδα του myClaim με τη συνεδρία που είναι ήδη ανοιχτή. Μόνο διαβάζει (`ListRules`, `GetRule`, `ListRuleSets`, `GetRuleSet`, `ListCustomStatuses`) και κατεβάζει ένα `.json`. Δεν κάνει login και δεν διαβάζει ή κρατά token/cookie: οι κλήσεις περνούν από το jQuery της σελίδας.
+2. Το αρχείο ανεβαίνει στο portal -> προεπισκόπηση -> επιλογή -> εισαγωγή (όλα μαζί ή τίποτα).
+
+- Ταίριασμα με το `myclaimId`: νέο rule, νέα έκδοση αν άλλαξε κάτι, τίποτα αν είναι ίδιο. Ό,τι λείπει από το αρχείο δεν σβήνεται. Οι περιγραφές ενεργειών που γράφτηκαν στο portal μένουν.
+- `CallUrlStrategy` -> «Call Up URL»· `SetStatus` -> «Change Status» με το όνομα του status· κάθε άλλη ενέργεια -> κάρτα κώδικα με τις παραμέτρους της σε JSON. Η μέθοδος HTTP φαίνεται με τον κωδικό του myClaim (π.χ. `myClaim #2`). Τα υπόλοιπα στοιχεία (uuid, ενεργό, κατηγορίες, επιλογές ενεργειών) πάνε στο `rules.extra.myclaim`.
+- **Rulesets** (`rulesets.myclaimId`, `rulesets.extra.myclaim`): περνούν τα πεδία της φόρμας «Set of rules» και τα rules με τη σειρά τους. Ένα ruleset δεν περνά αν λείπει κάποιο rule του. Η περιγραφή δεν αλλάζει. **Statuses:** τα ονόματα φαίνονται στη σελίδα του ruleset («Στο myClaim»). Αν ισχύει σε όλα τα workflows, συνδέεται με τα βήματα των workflows του πελάτη που έχουν το ίδιο όνομα (χωρίς τόνους/πεζά/κεφαλαία). Συνδέσεις που έγιναν με το χέρι μένουν· βγαίνει μόνο ό,τι αφαιρέθηκε στο myClaim. Τα έτοιμα statuses του myClaim (π.χ. «Έκλεισε») δεν είναι στη λίστα και φαίνονται με τον αριθμό τους. Τιμές χωρίς γνωστή ετικέτα μένουν όπως τις γράφει το myClaim (`LABELS` στο `myclaim-map.ts`).
+- Αν αλλάξει ο κώδικας του σελιδοδείκτη, πρέπει να τον ξανασύρει κάθε χρήστης.
+- **Κωδικοί και κλειδιά περνούν όπως είναι** (εσωτερική χρήση): τα βλέπει κάθε χρήστης του portal, και οι εκδόσεις δεν σβήνονται. Το `.json` της εξαγωγής τα περιέχει κι αυτό: σβήσ' το μετά την εισαγωγή.
+- Χρησιμοποιεί εσωτερικές κλήσεις του myClaim, που μπορεί να αλλάξουν χωρίς προειδοποίηση.
+
 ### Wiki (split view)
 - **Μόνιμο sidebar** με live φίλτρο: **Οδηγοί**, **Γενικά & Rules** (μόνο άρθρα).
 - **Άρθρο** (πλάτος ανάγνωσης ~760px): ο οδηγός σε markdown (κουμπί αντιγραφής σε κάθε code block), τα **πεδία myClaim** και **πεδία weDAT** όπως επικολλήθηκαν (`myclaim_fields`, `wedat_fields` — panel με αντιγραφή) και τα **απαιτούμενα rules** (`wiki_article_rules`). Όταν υπάρχουν τέτοια, εμφανίζεται φίλτρο `Όλα | Οδηγός | Πεδία | Rules`· οι κενές ενότητες δεν φαίνονται.
@@ -188,6 +201,7 @@ npm run web
 - `GET /rules?search=&customerId=&environmentId=&page=&pageSize=`
 - `GET /rules/:id` -> με την τρέχουσα έκδοση κώδικα, πελάτες, περιβάλλοντα, rulesets
 - `POST /rules/:id/versions` -> **νέα έκδοση (η κύρια ενέργεια)**: `code`, `triggerCondition`, `actions[]`, `reason`
+- `POST /rules/myclaim-import/preview` (multipart: `file`, `customerNumber`) -> τι θα άλλαζε · `POST /rules/myclaim-import` (+ `token`, `selected` / `selectedRulesets` = myClaim ids με κόμμα, `reason`) -> `{ created, updated }`· `409` αν άλλαξε κάτι μετά την προεπισκόπηση
 - `GET /action-types?search=`, `POST /action-types` (`{ name, layout }`, editors/admins)
 - `GET /rules/:id/versions`, `GET /rules/:id/versions/:n`
 - `GET /workflows/:id/graph` -> βήματα, μεταβάσεις και rulesets/rules ανά βήμα (για τον γράφο)

@@ -1425,6 +1425,44 @@ button.flow-transition:hover {
   font-size: 14px;
   overflow-wrap: anywhere;
 }
+.rs-myclaim-statuses {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.mc-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 12px;
+  font-size: 14.5px;
+}
+.mc-bookmarklet {
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  cursor: grab;
+}
+.mc-items {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+}
+.mc-items .check-row > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mc-detail {
+  display: block;
+}
+.mc-note {
+  color: var(--text);
+}
 .flow-rulesets {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));

@@ -1,6 +1,6 @@
 // εδω ειναι ολα μαζι (dto, service, controller, module) σε ενα αρχειο γιατι ειναι μικρο
 // αν μεγαλωσει να το σπασουμε σε αρχεια οπως τα rules
-import { Body, Controller, Get, Injectable, Module, NotFoundException, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, ConflictException, Controller, Get, Injectable, Module, NotFoundException, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiCookieAuth, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { ArrayUnique, IsArray, IsBoolean, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 import { and, asc, eq, exists, ilike, or, sql } from 'drizzle-orm';
@@ -27,6 +27,7 @@ const text = (description: string) => (target: object, key: string) => {
   MaxLength(MAX.short)(target, key);
 };
 class RulesetSettingsDto {
+  @text('ID του ruleset μέσα στο myClaim (μοναδικό)') myclaimId?: string;
   @text('Network, π.χ. «DAT Hellas»') network?: string;
   @text('Trigger, π.χ. «triggered by an event»') triggerType?: string;
   @text('Moment, π.χ. «before the action»') moment?: string;
@@ -44,13 +45,20 @@ class RulesetSettingsDto {
 /** Τα settings όπως μπαίνουν στη βάση: μόνο όσα στάλθηκαν, κενά κείμενα → null. */
 const settingsValues = (d: RulesetSettingsDto) => {
   const v = {
-    network: blankToNull(d.network), triggerType: blankToNull(d.triggerType), moment: blankToNull(d.moment),
+    myclaimId: blankToNull(d.myclaimId), network: blankToNull(d.network), triggerType: blankToNull(d.triggerType), moment: blankToNull(d.moment),
     validFor: blankToNull(d.validFor), library: blankToNull(d.library), workflows: blankToNull(d.workflows),
     triggeringRoles: blankToNull(d.triggeringRoles),
     clearTrafficLight: d.clearTrafficLight, relevantForInvoicing: d.relevantForInvoicing, automatic: d.automatic,
     applyOnlyOnValidStatus: d.applyOnlyOnValidStatus,
   };
   return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined)) as Partial<typeof v>;
+};
+
+/** Διπλό myClaim ID -> 409 αντί για γενικό 500. */
+const duplicateMyclaimId = (e: any): never => {
+  const pg = e?.cause ?? e;
+  if (pg?.code === '23505' && String(pg.constraint).includes('myclaim')) throw new ConflictException('myClaim ID already exists');
+  throw e;
 };
 
 // ενα ruleset μπορει να τρεχει σε βηματα workflow Η απευθειας σε πελατες (η και στα δυο)
@@ -145,7 +153,7 @@ export class RulesetsService {
       await this.setRules(tx, rs.id, dto.ruleIds);
       await this.changes.log({ entityType: 'Ruleset', entityId: rs.id, action: 'create', reason: dto.reason, author }, tx);
       return rs.id;
-    });
+    }).catch(duplicateMyclaimId);
     return this.get(id);
   }
 
@@ -184,7 +192,7 @@ export class RulesetsService {
       await setLinks(tx, rulesetCustomers, rulesetCustomers.rulesetId, id, 'customerId', 'rulesetId', customerIds);
       await this.setRules(tx, id, ruleIds);
       await this.changes.log({ entityType: 'Ruleset', entityId: id, action: 'update', reason, author }, tx);
-    });
+    }).catch(duplicateMyclaimId);
     return this.get(id);
   }
 }

@@ -78,6 +78,8 @@ const KNOWN: Record<string, string> = {
   'Cannot demote the last admin': 'Δεν γίνεται: είναι ο τελευταίος admin. Κάνε πρώτα κάποιον άλλον admin.',
   'Customer number already exists': 'Υπάρχει ήδη πελάτης με αυτόν τον αριθμό.',
   'Workflow changed since the preview': 'Το workflow άλλαξε μετά την προεπισκόπηση. Κάνε νέα προεπισκόπηση.',
+  'Rules changed since the preview': 'Κάτι άλλαξε μετά την προεπισκόπηση. Κάνε νέα προεπισκόπηση.',
+  'myClaim ID already exists': 'Υπάρχει ήδη ruleset με αυτό το myClaim ID.',
   'Nothing to change': 'Το αρχείο δεν αλλάζει κάτι.',
   'Environment already exists': 'Το περιβάλλον υπάρχει ήδη.',
   'Both steps must belong to this workflow': 'Και τα δύο βήματα πρέπει να ανήκουν σε αυτό το workflow.',

@@ -146,6 +146,7 @@ export interface Ruleset {
   automatic: boolean;
   /** «Apply the set of rules only if the order has a valid status» */
   applyOnlyOnValidStatus: boolean;
+  myclaimId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -164,6 +165,8 @@ export interface RulesetStepRef {
 }
 
 export interface RulesetDetail extends Ruleset {
+  /** myclaim.statuses: όπως στο myClaim (name null = έτοιμο status, ξέρουμε μόνο τον αριθμό)· οι πρώτες εισαγωγές είχαν μόνο αριθμούς */
+  extra: { myclaim?: { statuses?: ({ id: string; name: string | null } | number)[] } } | null;
   rules: RulesetRuleRef[];
   steps: RulesetStepRef[];
   /** Πελάτες που έχουν το ruleset απευθείας */
@@ -280,6 +283,35 @@ export interface WorkflowImportPlan {
   /** null σε νέο workflow */
   token: string | null;
   hasChanges: boolean;
+}
+
+export interface MyclaimImportItem {
+  myclaimId: string;
+  name: string;
+  active: boolean;
+  status: 'new' | 'changed' | 'same' | 'error';
+  changes: string[];
+  notes: string[];
+}
+export interface MyclaimImportRule extends MyclaimImportItem {
+  ruleId: number | null;
+  actionCount: number;
+}
+export interface MyclaimImportRuleset extends MyclaimImportItem {
+  rulesetId: number | null;
+  ruleCount: number;
+  /** myClaim ids νέων rules του αρχείου που πρέπει να περάσουν μαζί */
+  needs: string[];
+}
+
+/** Προεπισκόπηση εισαγωγής rules και rulesets από myClaim (POST /rules/myclaim-import/preview) */
+export interface MyclaimImportPlan {
+  token: string;
+  exportedAt: string | null;
+  /** όσα δεν μπόρεσε να διαβάσει ο σελιδοδείκτης */
+  warnings: string[];
+  items: MyclaimImportRule[];
+  rulesets: MyclaimImportRuleset[];
 }
 
 export interface ChangeLogEntry {

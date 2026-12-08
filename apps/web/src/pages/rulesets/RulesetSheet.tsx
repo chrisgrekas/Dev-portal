@@ -297,6 +297,7 @@ export function RulesetSheet({
   const [rules, setRules] = useState<RuleRef[]>(ruleset?.rules ?? []);
   const [steps, setSteps] = useState<RulesetStepRef[]>(ruleset?.steps ?? initialSteps);
   const [reason, setReason] = useState('');
+  const [myclaimId, setMyclaimId] = useState(ruleset?.myclaimId ?? '');
   // ---- myClaim «Set of rules» (ελεύθερο κείμενο· στο νέο ruleset οι συνήθεις τιμές του myClaim) ----
   const init = (v: string | null | undefined, dflt: string) => (ruleset ? (v ?? '') : dflt);
   const [network, setNetwork] = useState(init(ruleset?.network, ''));
@@ -323,6 +324,7 @@ export function RulesetSheet({
         customerIds: customers.map((c) => c.id),
         ruleIds: rules.map((r) => r.id),
         stepIds: steps.map((s) => s.id),
+        myclaimId,
         network,
         triggerType,
         moment,
@@ -384,6 +386,9 @@ export function RulesetSheet({
         </Field>
         <Field label="Rule set library" htmlFor="rs-library">
           <SuggestInput id="rs-library" value={library} onChange={setLibrary} options={SUGGEST.library} />
+        </Field>
+        <Field label="myClaim ID" htmlFor="rs-myclaim">
+          <input id="rs-myclaim" className="input mono" placeholder="Προαιρετικό" value={myclaimId} onChange={(e) => setMyclaimId(e.target.value)} />
         </Field>
       </div>
 
