@@ -7,13 +7,16 @@ import { ACTION_LAYOUTS, ActionLayout, RULE_BRANCHES, RuleBranch } from '../db/s
 import { MAX } from '../common/limits';
 
 /** Μία ενέργεια (Action Card). Τα πεδία που χρησιμοποιούνται εξαρτώνται από το layout. */
-// ολα τα πεδια εκτος απο id, typeName, layout ειναι προαιρετικα γιατι καθε layout θελει αλλα
+// ολα τα πεδια εκτος απο id, layout ειναι προαιρετικα γιατι καθε layout θελει αλλα
 export class RuleActionDto {
   @ApiProperty({ description: 'Σταθερό id από τον client (για diff ανά ενέργεια)' })
   @IsString() @IsNotEmpty() @MaxLength(64) id: string;
   @ApiPropertyOptional({ enum: RULE_BRANCHES, default: 'pass', description: 'pass = όταν καλύπτονται τα κριτήρια, fail = όταν όχι' })
   @IsOptional() @IsIn(RULE_BRANCHES) branch?: RuleBranch;
-  @ApiProperty({ example: 'Call Up URL' }) @IsString() @IsNotEmpty() @MaxLength(80) typeName: string;
+  @ApiPropertyOptional({ example: 'Call Up URL', description: 'Προαιρετικό μόνο αν υπάρχει description (τότε layout = text)' })
+  @IsOptional() @IsString() @MaxLength(80) typeName?: string;
+  @ApiPropertyOptional({ description: 'Τι κάνει η ενέργεια, σε ελεύθερο κείμενο' })
+  @IsOptional() @IsString() @MaxLength(MAX.text) description?: string;
   @ApiProperty({ enum: ACTION_LAYOUTS }) @IsIn(ACTION_LAYOUTS) layout: ActionLayout;
   @ApiPropertyOptional({ example: 'Generate Token' }) @IsOptional() @IsString() @MaxLength(MAX.short) title?: string;
   // http

@@ -36,6 +36,9 @@ export function describeAction(action: string) {
   const step = /^(add|update|delete) step "(.*)"$/.exec(action);
   if (step) return `${{ add: 'Νέο βήμα', update: 'Αλλαγή βήματος', delete: 'Διαγραφή βήματος' }[step[1]]} «${step[2]}»`;
   if (action.startsWith('add transition')) return 'Νέα μετάβαση';
+  const transition = /^update transition "(.*)"$/.exec(action);
+  if (transition) return `Αλλαγή ρόλων «${transition[1]}»`;
+  if (action === 'import markdown') return 'Ενημέρωση από md';
   if (action === 'description update') return 'Αλλαγή περιγραφής';
   if (action === 'description clear') return 'Διαγραφή περιγραφής';
   const product = /^product (add|remove) "(.*)"$/.exec(action);

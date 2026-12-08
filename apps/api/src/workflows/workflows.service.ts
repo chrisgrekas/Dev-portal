@@ -8,7 +8,10 @@ import {
 import { ChangeLogService } from '../common/changelog.service';
 import { ListQuery, offset } from '../common/pagination';
 import { setLinks } from '../common/links';
-import { CreateStepDto, CreateTransitionDto, CreateWorkflowDto, UpdateLayoutDto, UpdateStepDto, UpdateWorkflowDto } from './workflows.dto';
+import {
+  CreateStepDto, CreateTransitionDto, CreateWorkflowDto, UpdateLayoutDto, UpdateStepDto, UpdateTransitionDto, UpdateWorkflowDto,
+} from './workflows.dto';
+import { cleanRoles } from './workflow-markdown';
 
 @Injectable()
 export class WorkflowsService {
@@ -123,7 +126,7 @@ export class WorkflowsService {
       nodes: wf.steps.map((s) => ({
         id: s.id, name: s.name, order: s.order, description: s.description, x: s.posX, y: s.posY, shape: s.shape, color: s.color, rulesets: [...(byStep.get(s.id)?.values() ?? [])],
       })),
-      edges: edges.map((e) => ({ id: e.id, source: e.fromStepId, target: e.toStepId, label: e.label })),
+      edges: edges.map((e) => ({ id: e.id, source: e.fromStepId, target: e.toStepId, label: e.label, roles: e.roles })),
     };
   }
 
@@ -235,8 +238,24 @@ export class WorkflowsService {
       .where(and(eq(workflowTransitions.fromStepId, dto.fromStepId), eq(workflowTransitions.toStepId, dto.toStepId)));
     if (dup) throw new ConflictException('This transition already exists');
     return this.db.transaction(async (tx) => {
-      const [t] = await tx.insert(workflowTransitions).values(dto).returning();
+      const [t] = await tx.insert(workflowTransitions).values({ ...dto, roles: cleanRoles(dto.roles ?? []) }).returning();
       await this.changes.log({ entityType: 'Workflow', entityId: id, action: `add transition ${dto.fromStepId}→${dto.toStepId}`, author }, tx);
+      return t;
+    });
+  }
+
+  /** Αλλαγή ρόλων σε υπάρχουσα μετάβαση. */
+  async updateTransition(id: number, transitionId: number, dto: UpdateTransitionDto, author: string) {
+    const wf = await this.get(id);
+    const names = new Map(wf.steps.map((s) => [s.id, s.name]));
+    return this.db.transaction(async (tx) => {
+      const [t] = await tx.update(workflowTransitions).set({ roles: cleanRoles(dto.roles) })
+        // ελεγχουμε και τα βηματα, για να μην αλλαξει μεταβαση αλλου workflow απο λαθος url
+        .where(and(eq(workflowTransitions.id, transitionId), inArray(workflowTransitions.fromStepId, [...names.keys()]))).returning();
+      if (!t) throw new NotFoundException(`Transition ${transitionId} not found in workflow ${id}`);
+      await tx.update(workflows).set({ updatedAt: new Date() }).where(eq(workflows.id, id));
+      const action = `update transition "${names.get(t.fromStepId)} → ${names.get(t.toStepId)}"`;
+      await this.changes.log({ entityType: 'Workflow', entityId: id, action, reason: dto.reason, author }, tx);
       return t;
     });
   }

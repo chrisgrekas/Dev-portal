@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, errorMessage } from '../../api/client';
 import type { ActionLayout, ActionType, Page, RuleAction, RuleListItem } from '../../api/types';
-import { CREATABLE_LAYOUTS, createPlaceholderRule, HTTP_METHODS, LAYOUT_LABEL, newAction } from '../../lib/actions';
+import { CREATABLE_LAYOUTS, createPlaceholderRule, HTTP_METHODS, isIncomplete, LAYOUT_LABEL, newAction, newDescriptionAction } from '../../lib/actions';
 import { CodeEditor } from '../Code';
 import { Chip, SearchPicker } from '../Pickers';
 import { Badge, Icon, IconButton, Segmented } from '../ui';
@@ -17,7 +17,13 @@ const fetchRules = (q: string) =>
  * «+ Προσθήκη ενέργειας»: ψάχνει στους τύπους ενεργειών. Αν γράψεις κάτι που δεν υπάρχει
  * (π.χ. «Send Email»), δίνει «+ Προσθήκη «…»» με επιλογή layout — ο νέος τύπος αποθηκεύεται για όλους.
  */
-function ActionTypeCombobox({ onAdd }: { onAdd: (a: RuleAction) => void }) {
+function ActionTypeCombobox({
+  onPick,
+  label = 'Προσθήκη ενέργειας',
+}: {
+  onPick: (t: Pick<ActionType, 'name' | 'layout'>) => void;
+  label?: string;
+}) {
   const qc = useQueryClient();
   const types = useActionTypes();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -45,7 +51,7 @@ function ActionTypeCombobox({ onAdd }: { onAdd: (a: RuleAction) => void }) {
   }, [open]);
 
   const add = (t: Pick<ActionType, 'name' | 'layout'>) => {
-    onAdd(newAction(t));
+    onPick(t);
     setQ('');
     setOpen(false);
   };
@@ -74,7 +80,7 @@ function ActionTypeCombobox({ onAdd }: { onAdd: (a: RuleAction) => void }) {
     return (
       <button type="button" className="add-action" onClick={() => setOpen(true)}>
         <Icon name="plus" size={14} />
-        Προσθήκη ενέργειας
+        {label}
       </button>
     );
 
@@ -227,15 +233,21 @@ function ActionEditorCard({
       body = <CodeEditor id={fid('content')} value={action.content ?? ''} onChange={(v) => set({ content: v })} minRows={5} />;
       break;
     case 'text':
-      body = (
-        <textarea
-          id={fid('content')}
-          className="input"
-          rows={4}
-          placeholder="Περιγραφή / περιεχόμενο…"
-          value={action.content ?? ''}
-          onChange={(e) => set({ content: e.target.value })}
-        />
+      // χωρίς τύπο αρκεί η περιγραφή
+      body = (action.typeName || action.content) && (
+        <>
+          <label className="action-field-label" htmlFor={fid('content')}>
+            Περιεχόμενο
+          </label>
+          <textarea
+            id={fid('content')}
+            className="input"
+            rows={4}
+            placeholder="π.χ. το μήνυμα που εμφανίζεται"
+            value={action.content ?? ''}
+            onChange={(e) => set({ content: e.target.value })}
+          />
+        </>
       );
       break;
     case 'rule_ref':
@@ -289,7 +301,7 @@ function ActionEditorCard({
     <li className="action-edit-card">
       <div className="action-edit-head">
         <span className="action-index">{index + 1}</span>
-        <Badge>{action.typeName}</Badge>
+        {action.typeName && <Badge>{action.typeName}</Badge>}
         <input
           className="action-title-input"
           aria-label="Τίτλος βήματος"
@@ -303,7 +315,27 @@ function ActionEditorCard({
           <IconButton icon="trash" label="Διαγραφή ενέργειας" onClick={onRemove} />
         </div>
       </div>
-      <div className="action-edit-body">{body}</div>
+      <div className="action-edit-body">
+        <label className="action-field-label" htmlFor={fid('description')}>
+          Περιγραφή
+        </label>
+        <textarea
+          id={fid('description')}
+          className="input"
+          rows={2}
+          maxLength={5000}
+          aria-invalid={isIncomplete(action)}
+          placeholder={action.typeName ? 'Προαιρετικό — τι κάνει η ενέργεια' : 'Τι κάνει η ενέργεια'}
+          value={action.description ?? ''}
+          onChange={(e) => set({ description: e.target.value })}
+          autoFocus={isIncomplete(action)}
+        />
+        {isIncomplete(action) && <div className="action-incomplete">Γράψε περιγραφή ή διάλεξε τύπο για να αποθηκευτεί.</div>}
+        {body}
+        {!action.typeName && (
+          <ActionTypeCombobox label="Επιλογή τύπου (προαιρετικό)" onPick={(t) => onChange({ ...newAction(t), ...action, typeName: t.name, layout: t.layout })} />
+        )}
+      </div>
     </li>
   );
 }
@@ -346,7 +378,13 @@ export function ActionsField({
           ))}
         </ol>
       )}
-      <ActionTypeCombobox onAdd={(a) => onChange([...value, a])} />
+      <div className="add-action-row">
+        <ActionTypeCombobox onPick={(t) => onChange([...value, newAction(t)])} />
+        <button type="button" className="add-action" onClick={() => onChange([...value, newDescriptionAction()])}>
+          <Icon name="plus" size={14} />
+          Μόνο περιγραφή
+        </button>
+      </div>
     </div>
   );
 }

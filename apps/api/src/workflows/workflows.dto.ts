@@ -1,11 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
-  ArrayMaxSize, ArrayUnique, IsArray, IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, Max, MaxLength, Min, ValidateIf,
-  ValidateNested,
+  ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min,
+  ValidateIf, ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { MAX } from '../common/limits';
 import { STEP_COLORS, STEP_SHAPES } from '../db/schema';
+import { MAX_ROLE_LENGTH, MAX_ROLES } from './workflow-markdown';
 
 type StepShape = (typeof STEP_SHAPES)[number];
 type StepColor = (typeof STEP_COLORS)[number];
@@ -69,9 +70,42 @@ export class UpdateLayoutDto {
   positions: StepPositionDto[];
 }
 
+// ρολοι του myClaim σε μια μεταβαση. χωρις κομμα, γιατι με κομμα χωριζονται στο markdown
+const IsRoles = () => (target: object, key: string) => {
+  IsArray()(target, key);
+  ArrayMaxSize(MAX_ROLES)(target, key);
+  IsString({ each: true })(target, key);
+  MaxLength(MAX_ROLE_LENGTH, { each: true })(target, key);
+  Matches(/^[^,]*[^,\s][^,]*$/, { each: true, message: 'each role must be non-empty text without commas' })(target, key);
+};
+
 // τα ids των βηματων πρεπει να ειναι του ιδιου workflow, αυτο το ελεγχει το service
 export class CreateTransitionDto {
   @ApiProperty() @IsInt() fromStepId: number;
   @ApiProperty() @IsInt() toStepId: number;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(MAX.short) label?: string;
+  @ApiPropertyOptional({ type: [String], description: 'Ρόλοι του myClaim που μπορούν να δώσουν την επόμενη κατάσταση' })
+  @IsOptional() @IsRoles() roles?: string[];
+}
+
+export class UpdateTransitionDto {
+  @ApiProperty({ type: [String], description: 'Ρόλοι του myClaim ([] = κανένας ορισμένος)' }) @IsRoles() roles: string[];
+  @ApiProperty() @IsString() @MaxLength(MAX.text) @IsNotEmpty() reason: string;
+}
+
+// ---------- Εισαγωγή από markdown (μορφή: βλ. workflow-markdown.ts) ----------
+export class PreviewImportDto {
+  @ApiProperty() @IsString() @MaxLength(MAX.description) @IsNotEmpty() markdown: string;
+  @ApiPropertyOptional({ description: 'Υπάρχον workflow για ενημέρωση· χωρίς αυτό φτιάχνεται νέο' })
+  @IsOptional() @IsInt() @Min(1) workflowId?: number;
+}
+export class ImportWorkflowDto extends PreviewImportDto {
+  @ApiPropertyOptional({ description: 'Το token της προεπισκόπησης — υποχρεωτικό στην ενημέρωση' })
+  @ValidateIf((o: ImportWorkflowDto) => o.workflowId != null || o.token != null) @IsString() @MaxLength(64) token?: string;
+  @ApiPropertyOptional({ default: false, description: 'Σβήνει καταστάσεις και μεταβάσεις που λείπουν από το αρχείο' })
+  @IsOptional() @IsBoolean() deleteMissing?: boolean;
+  @ApiPropertyOptional({ type: [Number], description: 'Μόνο για νέο workflow' })
+  @IsOptional() @IsArray() @ArrayUnique() @IsInt({ each: true }) customerIds?: number[];
+  @ApiPropertyOptional({ description: 'Μόνο για νέο workflow' }) @IsOptional() @IsInt() environmentId?: number;
+  @ApiProperty() @IsString() @MaxLength(MAX.text) @IsNotEmpty() reason: string;
 }

@@ -257,17 +257,80 @@ export function StepSheet({
   );
 }
 
+/** «Α, Β» → ['Α', 'Β'] */
+const parseRoles = (s: string) => s.split(',').map((r) => r.trim()).filter(Boolean);
+
+function RolesField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <Field label="Ρόλοι" htmlFor="tr-roles" hint="Προαιρετικό. Ποιοι μπορούν να δώσουν την επόμενη κατάσταση, χωρισμένοι με κόμμα.">
+      <input
+        id="tr-roles"
+        className="input"
+        placeholder="π.χ. Πραγματογνώμονας, Συνεργείο"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </Field>
+  );
+}
+
+/** Αλλαγή ρόλων σε υπάρχουσα μετάβαση. */
+export function TransitionRolesSheet({
+  workflowId,
+  transition,
+  onClose,
+}: {
+  workflowId: number;
+  transition: { id: number; from: string; to: string; roles: string[] };
+  onClose: () => void;
+}) {
+  const invalidate = useInvalidateWorkflow();
+  const [roles, setRoles] = useState(transition.roles.join(', '));
+  const [reason, setReason] = useState('');
+  const m = useMutation({
+    mutationFn: () =>
+      api(`/workflows/${workflowId}/transitions/${transition.id}`, {
+        method: 'PATCH',
+        body: { roles: parseRoles(roles), reason: reason.trim() },
+      }),
+    onSuccess: () => {
+      invalidate(workflowId);
+      onClose();
+    },
+  });
+  const changed = parseRoles(roles).join(',') !== transition.roles.join(',');
+  return (
+    <Sheet
+      title="Ρόλοι μετάβασης"
+      onClose={onClose}
+      onSubmit={() => m.mutate()}
+      submitDisabled={!changed || !reason.trim()}
+      busy={m.isPending}
+      error={m.error}
+    >
+      <p className="sheet-note">
+        {transition.from} → {transition.to}
+      </p>
+      <RolesField value={roles} onChange={setRoles} />
+      <Field label="Γιατί γίνεται η αλλαγή;" htmlFor="tr-reason">
+        <input id="tr-reason" className="input" value={reason} onChange={(e) => setReason(e.target.value)} required />
+      </Field>
+    </Sheet>
+  );
+}
+
 export function TransitionSheet({ workflowId, steps, onClose }: { workflowId: number; steps: WorkflowStep[]; onClose: () => void }) {
   const invalidate = useInvalidateWorkflow();
   const [from, setFrom] = useState(steps[0]?.id ?? 0);
   const [to, setTo] = useState(steps[1]?.id ?? steps[0]?.id ?? 0);
   const [label, setLabel] = useState('');
+  const [roles, setRoles] = useState('');
 
   const m = useMutation({
     mutationFn: () =>
       api(`/workflows/${workflowId}/transitions`, {
         method: 'POST',
-        body: { fromStepId: from, toStepId: to, label: label.trim() || undefined },
+        body: { fromStepId: from, toStepId: to, label: label.trim() || undefined, roles: parseRoles(roles) },
       }),
     onSuccess: () => {
       invalidate(workflowId);
@@ -306,6 +369,7 @@ export function TransitionSheet({ workflowId, steps, onClose }: { workflowId: nu
       <Field label="Ετικέτα" htmlFor="tr-label" hint="Προαιρετικό, π.χ. «απόρριψη».">
         <input id="tr-label" className="input" value={label} onChange={(e) => setLabel(e.target.value)} />
       </Field>
+      <RolesField value={roles} onChange={setRoles} />
     </Sheet>
   );
 }

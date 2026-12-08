@@ -40,9 +40,9 @@ function HttpBody({ action }: { action: RuleAction }) {
 
 function ActionCard({ action, index }: { action: RuleAction; index: number }) {
   const ctx = useCustomerContext();
-  const head = (
+  const head = (action.typeName || action.title) && (
     <div className="action-head">
-      <Badge tone="neutral">{action.typeName}</Badge>
+      {action.typeName && <Badge tone="neutral">{action.typeName}</Badge>}
       {action.title && <span className="action-title">{action.title}</span>}
     </div>
   );
@@ -72,8 +72,8 @@ function ActionCard({ action, index }: { action: RuleAction; index: number }) {
     case 'code':
     case 'text':
       body = action.content?.trim() ? (
-        <CodeView code={action.content} label={action.layout === 'code' ? 'Κώδικας' : action.typeName} />
-      ) : (
+        <CodeView code={action.content} label={action.layout === 'code' ? 'Κώδικας' : (action.typeName ?? 'Κείμενο')} />
+      ) : action.description ? null : (
         <p className="action-muted">Κενό.</p>
       );
       break;
@@ -107,6 +107,7 @@ function ActionCard({ action, index }: { action: RuleAction; index: number }) {
       </span>
       <div className="action-main">
         {head}
+        {action.description && <p className="action-description">{action.description}</p>}
         {body}
       </div>
     </li>

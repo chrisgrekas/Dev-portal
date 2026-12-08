@@ -1,15 +1,30 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { authorOf, CurrentUser, Principal, Roles } from '../auth/auth.decorators';
 import { ListQuery } from '../common/pagination';
-import { CreateStepDto, CreateTransitionDto, CreateWorkflowDto, UpdateLayoutDto, UpdateStepDto, UpdateWorkflowDto } from './workflows.dto';
+import {
+  CreateStepDto, CreateTransitionDto, CreateWorkflowDto, ImportWorkflowDto, PreviewImportDto, UpdateLayoutDto, UpdateStepDto,
+  UpdateTransitionDto, UpdateWorkflowDto,
+} from './workflows.dto';
+import { WorkflowImportService } from './workflow-import.service';
 import { WorkflowsService } from './workflows.service';
 
 @ApiTags('workflows') @ApiCookieAuth() @ApiSecurity('api-key')
 @Controller('workflows')
 // ολα τα endpoints για τα workflows. τα GET τα βλεπουν ολοι, τα υπολοιπα μονο admin/editor
 export class WorkflowsController {
-  constructor(private svc: WorkflowsService) {}
+  constructor(private svc: WorkflowsService, private imports: WorkflowImportService) {}
+
+  // εισαγωγη απο markdown: πρωτα preview (δεν γραφει τιποτα), μετα import με το token του preview
+  @Roles('admin', 'editor') @Post('import/preview') @HttpCode(200)
+  @ApiOperation({ summary: 'Προεπισκόπηση εισαγωγής από markdown (χωρίς αποθήκευση)' })
+  previewImport(@Body() dto: PreviewImportDto) { return this.imports.preview(dto); }
+
+  @Roles('admin', 'editor') @Post('import') @ApiOperation({ summary: 'Νέο workflow ή ενημέρωση υπάρχοντος από markdown' })
+  applyImport(@Body() dto: ImportWorkflowDto, @CurrentUser() p: Principal) { return this.imports.apply(dto, authorOf(p)); }
+
+  @Get(':id/markdown') @ApiOperation({ summary: 'Εξαγωγή καταστάσεων, μεταβάσεων και ρόλων σε markdown' })
+  markdown(@Param('id', ParseIntPipe) id: number) { return this.imports.export(id); }
 
   @Get() list(@Query() q: ListQuery) { return this.svc.list(q); }
   @Get(':id') get(@Param('id', ParseIntPipe) id: number) { return this.svc.get(id); }
@@ -59,6 +74,16 @@ export class WorkflowsController {
   @Roles('admin', 'editor') @Post(':id/transitions')
   addTransition(@Param('id', ParseIntPipe) id: number, @Body() dto: CreateTransitionDto, @CurrentUser() p: Principal) {
     return this.svc.addTransition(id, dto, authorOf(p));
+  }
+
+  @Roles('admin', 'editor') @Patch(':id/transitions/:transitionId') @ApiOperation({ summary: 'Αλλαγή ρόλων μετάβασης' })
+  updateTransition(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('transitionId', ParseIntPipe) transitionId: number,
+    @Body() dto: UpdateTransitionDto,
+    @CurrentUser() p: Principal,
+  ) {
+    return this.svc.updateTransition(id, transitionId, dto, authorOf(p));
   }
 }
 

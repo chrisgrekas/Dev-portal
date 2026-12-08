@@ -1,23 +1,32 @@
 import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
-import type { SearchResults } from '../api/types';
+import type { SearchHit, SearchResults } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { CUSTOMER_NUMBER_RE, readRecent } from '../lib/customer';
 import { useDebounced } from '../lib/hooks';
 import { CATEGORY_LABEL } from '../pages/wiki/wiki';
 import { Icon } from './ui';
 
-type Item = { key: string; group: string; label: ReactNode; sub?: ReactNode; go: () => void };
+type Item = { key: string; group: string; label: ReactNode; sub?: ReactNode; path?: string; go: () => void };
+
+const pathText = ({ path, morePaths }: SearchHit) =>
+  path
+    ? [path.customer?.name ?? 'Χωρίς πελάτη', ...path.parts].join(' › ') + (morePaths ? ` · +${morePaths} ακόμα` : '')
+    : 'Χωρίς πελάτη';
 
 /**
- * Global Spotlight (⌘K / Ctrl+K): πελάτες (7ψήφιο ή όνομα) και άρθρα wiki
- * (που βρίσκονται και από τα πεδία myClaim/weDAT μέσα τους).
+ * Global Spotlight (⌘K / Ctrl+K): πελάτες (7ψήφιο ή όνομα), rulesets και rules με τη διαδρομή τους,
+ * και άρθρα wiki (που βρίσκονται και από τα πεδία myClaim/weDAT μέσα τους).
  * ↑ ↓ για επιλογή, Enter για άνοιγμα, Esc για κλείσιμο.
  */
 export function Spotlight({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
+  const location = useLocation();
+  // ο πελάτης που είναι ανοιχτός (σελίδα του ή ?c=…): η δική του διαδρομή εμφανίζεται πρώτη
+  const current = /^\/customers\/(\d{7})$/.exec(location.pathname)?.[1] ?? new URLSearchParams(location.search).get('c') ?? '';
+  const customer = CUSTOMER_NUMBER_RE.test(current) ? current : undefined;
   const { canEdit } = useAuth();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -35,8 +44,8 @@ export function Spotlight({ onClose }: { onClose: () => void }) {
   }, []);
 
   const { data, isFetching } = useQuery({
-    queryKey: ['search', dq],
-    queryFn: () => api<SearchResults>('/search', { query: { q: dq } }),
+    queryKey: ['search', dq, customer],
+    queryFn: () => api<SearchResults>('/search', { query: { q: dq, customer } }),
     enabled: dq.length > 0,
     staleTime: 10_000,
     placeholderData: keepPreviousData,
@@ -76,6 +85,17 @@ export function Spotlight({ onClose }: { onClose: () => void }) {
           : { key: 'none', group: 'Πελάτες', label: `Δεν υπάρχει πελάτης ${term}`, go: () => undefined },
       );
     }
+    const hit = (kind: 'rulesets' | 'rules', group: string) => (h: SearchHit) =>
+      out.push({
+        key: `${kind}${h.id}`,
+        group,
+        label: <span className="mono">{h.name}</span>,
+        path: pathText(h),
+        // ?c=… ώστε το «πίσω» να γυρίζει στον πελάτη της διαδρομής
+        go: () => go(`/${kind}/${h.id}?c=${h.path?.customer?.customerNumber ?? 'all'}`),
+      });
+    (res?.rulesets ?? []).forEach(hit('rulesets', 'Rulesets'));
+    (res?.rules ?? []).forEach(hit('rules', 'Rules'));
     (res?.articles ?? []).forEach((a) =>
       out.push({ key: `a${a.id}`, group: 'Wiki', label: a.title, sub: CATEGORY_LABEL[a.category], go: () => go(`/wiki/${a.id}`) }),
     );
@@ -113,13 +133,13 @@ export function Spotlight({ onClose }: { onClose: () => void }) {
         <input
           autoFocus
           value={q}
-          placeholder="Πελάτης (7 ψηφία ή όνομα), άρθρο ή πεδίο"
+          placeholder="Πελάτης, rule, ruleset, status ή άρθρο"
           aria-label="Αναζήτηση"
           spellCheck={false}
           autoComplete="off"
           onChange={(e) => {
             const v = e.target.value;
-            setQ(/^\s*\d+\s*$/.test(v) ? v.replace(/\s/g, '').slice(0, 7) : v);
+            setQ(/^\s*\d+\s*$/.test(v) ? v.replace(/\s/g, '') : v);
           }}
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') {
@@ -154,9 +174,16 @@ export function Spotlight({ onClose }: { onClose: () => void }) {
                 onMouseMove={() => setActive(i)}
                 onClick={() => it.go()}
               >
-                <span className="spotlight-label">
-                  {it.key === 'new' && <Icon name="plus" size={14} />}
-                  {it.label}
+                <span className="spotlight-main">
+                  <span className="spotlight-label">
+                    {it.key === 'new' && <Icon name="plus" size={14} />}
+                    {it.label}
+                  </span>
+                  {it.path && (
+                    <span className="spotlight-path" title={it.path}>
+                      {it.path}
+                    </span>
+                  )}
                 </span>
                 {it.sub && <span className="spotlight-sub">{it.sub}</span>}
               </button>
@@ -164,7 +191,7 @@ export function Spotlight({ onClose }: { onClose: () => void }) {
           );
         })}
         {term && !pending && items.length === 0 && <div className="spotlight-empty">Κανένα αποτέλεσμα για «{term}»</div>}
-        {!term && items.length === 0 && <div className="spotlight-empty">Γράψε αριθμό πελάτη, όνομα, άρθρο ή πεδίο.</div>}
+        {!term && items.length === 0 && <div className="spotlight-empty">Γράψε πελάτη, rule, ruleset, status ή άρθρο.</div>}
       </div>
 
       <div className="spotlight-footer">

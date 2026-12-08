@@ -12,7 +12,7 @@ import { CreateRuleDto, CreateVersionDto, UpdateRuleDto } from './rules.dto';
 // με αυτη την σειρα αποθηκευονται τα πεδια καθε ενεργειας στην βαση
 // αν προσθεσεις καινουργιο πεδιο στο RuleAction ΠΡΕΠΕΙ να το βαλεις και εδω αλιως χανεται
 const ACTION_KEYS = [
-  'id', 'branch', 'typeName', 'layout', 'title', 'method', 'url', 'headers', 'request', 'response',
+  'id', 'branch', 'typeName', 'layout', 'description', 'title', 'method', 'url', 'headers', 'request', 'response',
   'content', 'targetRuleId', 'targetRuleName', 'statusName', 'conditionNote',
 ] as const;
 
@@ -164,6 +164,12 @@ export class RulesService {
     // καθε ενεργεια πρεπει να εχει μοναδικο id, αλιως το diff στο frontend μπερδευεται
     const ids = dto.actions.map((a) => a.id);
     if (new Set(ids).size !== ids.length) throw new BadRequestException('Duplicate action id');
+    // χωρις τυπο επιτρεπεται μονο σκετη περιγραφη
+    for (const a of dto.actions) {
+      if (a.typeName?.trim()) continue;
+      if (!a.description?.trim()) throw new BadRequestException('Action needs a typeName or a description');
+      if (a.layout !== 'text') throw new BadRequestException('Action without typeName must have layout "text"');
+    }
     const targetIds = [...new Set(dto.actions.map((a) => a.targetRuleId).filter((x): x is number => typeof x === 'number'))];
     const names = new Map<number, string>();
     if (targetIds.length) {

@@ -77,6 +77,8 @@ const KNOWN: Record<string, string> = {
   'Sales cannot change the request status': 'Ως Sales δεν μπορείς να αλλάξεις την κατάσταση του αιτήματος.',
   'Cannot demote the last admin': 'Δεν γίνεται: είναι ο τελευταίος admin. Κάνε πρώτα κάποιον άλλον admin.',
   'Customer number already exists': 'Υπάρχει ήδη πελάτης με αυτόν τον αριθμό.',
+  'Workflow changed since the preview': 'Το workflow άλλαξε μετά την προεπισκόπηση. Κάνε νέα προεπισκόπηση.',
+  'Nothing to change': 'Το αρχείο δεν αλλάζει κάτι.',
   'Environment already exists': 'Το περιβάλλον υπάρχει ήδη.',
   'Both steps must belong to this workflow': 'Και τα δύο βήματα πρέπει να ανήκουν σε αυτό το workflow.',
   'customerNumber must be exactly 7 digits': 'Ο αριθμός πελάτη πρέπει να έχει ακριβώς 7 ψηφία.',

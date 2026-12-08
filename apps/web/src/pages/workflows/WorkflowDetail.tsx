@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type Ref } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
@@ -7,10 +7,12 @@ import { useAuth } from '../../auth/AuthContext';
 import { useCustomerContext } from '../../lib/customer';
 import { Chip } from '../../components/Pickers';
 import { Badge, Button, Empty, ErrorState, Icon, IconButton, Loading, PageHeader, Resource, Section, Segmented } from '../../components/ui';
-import { WorkflowDiagram, type StepPosition } from '../../components/WorkflowDiagram';
+import { WorkflowDiagram, type DiagramHandle, type StepPosition } from '../../components/WorkflowDiagram';
+import { downloadBlob } from '../../lib/download';
 import { useIdParam, useTitle } from '../../lib/hooks';
 import NotFound from '../NotFound';
-import { DeleteStepSheet, StepSheet, TransitionSheet, WorkflowSheet } from './WorkflowSheets';
+import { DeleteStepSheet, StepSheet, TransitionRolesSheet, TransitionSheet, WorkflowSheet } from './WorkflowSheets';
+import { WorkflowImportSheet } from './WorkflowImportSheet';
 import { RulesetSheet } from '../rulesets/RulesetSheet';
 
 type GraphNode = WorkflowGraph['nodes'][number];
@@ -27,10 +29,22 @@ function WorkflowPage({ id }: { id: number }) {
   const ctx = useCustomerContext();
   const [params, setParams] = useSearchParams();
   const view: View = params.get('view') === 'list' ? 'list' : 'diagram';
-  const [sheet, setSheet] = useState<null | 'edit' | 'step' | 'transition'>(null);
+  const [sheet, setSheet] = useState<null | 'edit' | 'step' | 'transition' | 'import'>(null);
   const wfQuery = useQuery({ queryKey: ['workflow', id], queryFn: () => api<WorkflowDetailT>(`/workflows/${id}`) });
   const graphQuery = useQuery({ queryKey: ['workflow', id, 'graph'], queryFn: () => api<WorkflowGraph>(`/workflows/${id}/graph`) });
   useTitle(wfQuery.data?.name);
+  const exportMd = useMutation({
+    mutationFn: () => api<{ markdown: string }>(`/workflows/${id}/markdown`),
+    onSuccess: (r) => downloadBlob(wfQuery.data?.name ?? 'workflow', 'md', new Blob([r.markdown], { type: 'text/markdown;charset=utf-8' })),
+  });
+  const diagram = useRef<DiagramHandle>(null);
+  const exportPng = useMutation({
+    mutationFn: async () => {
+      if (!diagram.current) throw new Error('Το διάγραμμα δεν είναι έτοιμο.');
+      return diagram.current.toPng();
+    },
+    onSuccess: (png) => downloadBlob(wfQuery.data?.name ?? 'workflow', 'png', png),
+  });
 
   if (wfQuery.isPending) return <Loading />;
   if (wfQuery.isError)
@@ -53,13 +67,32 @@ function WorkflowPage({ id }: { id: number }) {
         title={wf.name}
         subtitle={wf.description}
         actions={
-          canEdit && (
-            <Button variant="secondary" onClick={() => setSheet('edit')}>
-              Επεξεργασία
+          <>
+            <Button variant="secondary" onClick={() => exportMd.mutate()} busy={exportMd.isPending}>
+              Εξαγωγή md
             </Button>
-          )
+            {/* η εικόνα βγαίνει από το διάγραμμα της οθόνης, οπότε όχι στην προβολή «Λίστα» */}
+            {view === 'diagram' && !!graphQuery.data?.nodes.length && (
+              <Button variant="secondary" onClick={() => exportPng.mutate()} busy={exportPng.isPending}>
+                Εξαγωγή PNG
+              </Button>
+            )}
+            {canEdit && (
+              <>
+                <Button variant="secondary" onClick={() => setSheet('import')}>
+                  Εισαγωγή από md
+                </Button>
+                <Button variant="secondary" onClick={() => setSheet('edit')}>
+                  Επεξεργασία
+                </Button>
+              </>
+            )}
+          </>
         }
       />
+
+      {exportPng.isError && <ErrorState error={exportPng.error} onRetry={() => exportPng.mutate()} />}
+      {exportMd.isError && <ErrorState error={exportMd.error} onRetry={() => exportMd.mutate()} />}
 
       <div className={`trigger-card${wf.trigger ? '' : ' missing'}`}>
         <span className="trigger-label">Πότε ενεργοποιείται</span>
@@ -126,7 +159,7 @@ function WorkflowPage({ id }: { id: number }) {
             g.nodes.length === 0 ? (
               <Empty title="Δεν υπάρχουν βήματα ακόμα" />
             ) : view === 'diagram' ? (
-              <DiagramView graph={g} />
+              <DiagramView graph={g} handle={diagram} />
             ) : (
               <Flow graph={g} />
             )
@@ -135,6 +168,7 @@ function WorkflowPage({ id }: { id: number }) {
       </Section>
 
       {sheet === 'edit' && <WorkflowSheet workflow={wf} onClose={() => setSheet(null)} />}
+      {sheet === 'import' && <WorkflowImportSheet workflow={wf} onClose={() => setSheet(null)} />}
       {sheet === 'step' && <StepSheet workflowId={wf.id} steps={wf.steps} onClose={() => setSheet(null)} />}
       {sheet === 'transition' && <TransitionSheet workflowId={wf.id} steps={wf.steps} onClose={() => setSheet(null)} />}
     </>
@@ -142,7 +176,7 @@ function WorkflowPage({ id }: { id: number }) {
 }
 
 // ---------- Διάγραμμα + λεπτομέρειες επιλεγμένου βήματος ----------
-function DiagramView({ graph }: { graph: WorkflowGraph }) {
+function DiagramView({ graph, handle }: { graph: WorkflowGraph; handle: Ref<DiagramHandle> }) {
   const { canEdit } = useAuth();
   const ctx = useCustomerContext();
   const qc = useQueryClient();
@@ -179,6 +213,7 @@ function DiagramView({ graph }: { graph: WorkflowGraph }) {
   return (
     <>
       <WorkflowDiagram
+        handle={handle}
         graph={graph}
         selectedId={selected?.id ?? null}
         onSelect={setSelectedId}
@@ -221,6 +256,9 @@ function DiagramView({ graph }: { graph: WorkflowGraph }) {
         <span>
           <i className="wf-key wf-key-decision" /> Απόφαση
         </span>
+        <span>
+          <i className="wf-key wf-key-back" /> Επιστροφή
+        </span>
         <span className="wf-legend-hint">
           {layout.isError
             ? 'Η νέα θέση δεν αποθηκεύτηκε'
@@ -236,7 +274,10 @@ function DiagramView({ graph }: { graph: WorkflowGraph }) {
   );
 }
 
-function Transitions({ node, graph }: { node: GraphNode; graph: WorkflowGraph }) {
+type Edge = WorkflowGraph['edges'][number];
+
+/** Επόμενες καταστάσεις με τους ρόλους τους. Με onEdit, κλικ σε μία → αλλαγή ρόλων. */
+function Transitions({ node, graph, onEdit }: { node: GraphNode; graph: WorkflowGraph; onEdit?: (e: Edge) => void }) {
   const names = new Map(graph.nodes.map((n) => [n.id, n.name]));
   const position = new Map(graph.nodes.map((n, i) => [n.id, i]));
   const here = position.get(node.id) ?? 0;
@@ -246,11 +287,22 @@ function Transitions({ node, graph }: { node: GraphNode; graph: WorkflowGraph })
     <div className="flow-transitions">
       {out.map((e) => {
         const back = (position.get(e.target) ?? 0) <= here;
-        return (
-          <span key={e.id} className={`flow-transition${back ? ' back' : ''}`}>
+        const className = `flow-transition${back ? ' back' : ''}`;
+        const content = (
+          <>
             <Icon name={back ? 'loop' : 'arrow'} size={13} />
             {names.get(e.target) ?? `#${e.target}`}
             {e.label && <span className="flow-transition-label">{e.label}</span>}
+            {e.roles.length > 0 && <span className="flow-transition-roles">{e.roles.join(', ')}</span>}
+          </>
+        );
+        return onEdit ? (
+          <button key={e.id} type="button" className={className} title="Αλλαγή ρόλων" onClick={() => onEdit(e)}>
+            {content}
+          </button>
+        ) : (
+          <span key={e.id} className={className}>
+            {content}
           </span>
         );
       })}
@@ -302,12 +354,13 @@ function StepPanel({ node, graph, onClose }: { node: GraphNode; graph: WorkflowG
   const ctx = useCustomerContext();
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [edge, setEdge] = useState<Edge | null>(null);
   return (
     <div className="flow-card wf-panel" key={node.id}>
       <div className="flow-card-head">
         <h3>{node.name}</h3>
         <div className="wf-panel-actions">
-          <Transitions node={node} graph={graph} />
+          <Transitions node={node} graph={graph} onEdit={canEdit ? setEdge : undefined} />
           <IconButton icon="close" label="Κλείσιμο" onClick={onClose} />
         </div>
       </div>
@@ -324,6 +377,13 @@ function StepPanel({ node, graph, onClose }: { node: GraphNode; graph: WorkflowG
             Νέο ruleset σε αυτό το βήμα
           </Button>
         </div>
+      )}
+      {edge && (
+        <TransitionRolesSheet
+          workflowId={graph.workflow.id}
+          transition={{ id: edge.id, from: node.name, to: graph.nodes.find((n) => n.id === edge.target)?.name ?? '', roles: edge.roles }}
+          onClose={() => setEdge(null)}
+        />
       )}
       {editing && <StepSheet workflowId={graph.workflow.id} steps={graph.nodes} step={node} onClose={() => setEditing(false)} />}
       {creating && (

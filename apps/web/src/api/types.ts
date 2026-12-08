@@ -72,8 +72,11 @@ export interface RuleAction {
   id: string;
   /** Το API το επιστρέφει πάντα· λείπει μόνο σε ενέργειες που μόλις φτιάχτηκαν στη φόρμα (= pass). */
   branch?: RuleBranch;
-  typeName: string;
+  /** Λείπει = ενέργεια μόνο με περιγραφή (layout text). */
+  typeName?: string;
   layout: ActionLayout;
+  /** Τι κάνει η ενέργεια, με λόγια */
+  description?: string;
   title?: string;
   method?: string;
   url?: string;
@@ -259,7 +262,24 @@ export interface WorkflowGraph {
       rules: { id: number; name: string; description: string | null; order: number }[];
     }[];
   }[];
-  edges: { id: number; source: number; target: number; label: string | null }[];
+  /** roles: ρόλοι του myClaim που μπορούν να δώσουν την επόμενη κατάσταση ([] = δεν έχει οριστεί) */
+  edges: { id: number; source: number; target: number; label: string | null; roles: string[] }[];
+}
+
+/** Προεπισκόπηση εισαγωγής workflow από markdown (POST /workflows/import/preview) */
+export interface WorkflowImportPlan {
+  errors: { line: number | null; message: string }[];
+  name: { from: string | null; to: string } | null;
+  trigger: { from: string | null; to: string } | null;
+  steps: { added: string[]; missing: { id: number; name: string; rulesetCount: number }[] };
+  transitions: {
+    added: { from: string; to: string; roles: string[] }[];
+    changed: { id: number; from: string; to: string; before: string[]; after: string[] }[];
+    missing: { id: number; from: string; to: string; roles: string[] }[];
+  };
+  /** null σε νέο workflow */
+  token: string | null;
+  hasChanges: boolean;
 }
 
 export interface ChangeLogEntry {
@@ -330,7 +350,17 @@ export interface WikiSummary {
   recent: { id: number; title: string; category: WikiCategory; updatedAt: string }[];
 }
 
+/** Rule ή ruleset με τη διαδρομή του: Πελάτης › Workflow › Status › Ruleset (όσα υπάρχουν). */
+export interface SearchHit {
+  id: number;
+  name: string;
+  path: { customer: { customerNumber: string; name: string } | null; parts: string[] } | null;
+  morePaths: number;
+}
+
 export interface SearchResults {
+  rulesets: SearchHit[];
+  rules: SearchHit[];
   customers: Pick<Customer, 'id' | 'customerNumber' | 'name'>[];
   articles: { id: number; title: string; category: WikiCategory }[];
 }

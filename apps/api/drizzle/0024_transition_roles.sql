@@ -1,0 +1,1 @@
+ALTER TABLE "workflow_transitions" ADD COLUMN "roles" text[] DEFAULT '{}'::text[] NOT NULL;

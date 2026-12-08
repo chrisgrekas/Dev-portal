@@ -4,7 +4,8 @@
    grouped lists, translucent nav, sheets, light/dark αυτόματα.
    ========================================================================== */
 
-:root {
+:root,
+.wf-export {
   --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter Variable', 'Segoe UI', system-ui, sans-serif;
   --font-display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter Variable', 'Segoe UI', system-ui, sans-serif;
   --mono: ui-monospace, 'SF Mono', 'Cascadia Code', 'JetBrains Mono', Menlo, Consolas, monospace;
@@ -1365,8 +1366,8 @@ a.list-row > .icon:last-child {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 24px;
-  padding: 0 9px;
+  min-height: 24px;
+  padding: 2px 9px;
   border-radius: 980px;
   background: var(--fill);
   color: var(--text-2);
@@ -1383,6 +1384,46 @@ a.list-row > .icon:last-child {
 .flow-transition-label::before {
   content: '· ';
   font-style: normal;
+}
+.flow-transition-roles {
+  color: var(--text);
+  font-weight: 500;
+}
+.flow-transition-roles::before {
+  content: '· ';
+}
+button.flow-transition {
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+button.flow-transition:hover {
+  color: var(--text);
+}
+
+/* ---------- Εισαγωγή workflow από md ---------- */
+.wf-import-text {
+  font-size: 13px;
+  white-space: pre;
+  overflow-x: auto;
+}
+.wf-import-tools {
+  display: flex;
+  gap: 8px;
+}
+.wf-import-plan {
+  display: grid;
+  gap: 14px;
+}
+.wf-import-plan h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.wf-import-list {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
 }
 .flow-rulesets {
   display: grid;
@@ -1417,13 +1458,27 @@ a.list-row > .icon:last-child {
 }
 
 /* ---------- Workflow diagram ---------- */
-:root {
+:root,
+.wf-export {
   --wf-line: var(--accent);
   --wf-terminal: #0062e3;
   --wf-strong: #4d8ef5;
   --wf-soft: #d4e7fc;
   --wf-soft-text: #1d1d1f;
   --wf-canvas-dot: rgba(0, 0, 0, 0.07);
+  --wf-back: #94a3b8;
+  --role-insurance-bg: #dbeafe;
+  --role-insurance-text: #1e40af;
+  --role-expert-bg: #f3e8ff;
+  --role-expert-text: #6b21a8;
+  --role-repairer-bg: #ffedd5;
+  --role-repairer-text: #9a3412;
+  --role-fleet-bg: #ccfbf1;
+  --role-fleet-text: #115e59;
+  --role-manufacturer-bg: #fce7f3;
+  --role-manufacturer-text: #9d174d;
+  --role-default-bg: #f1f5f9;
+  --role-default-text: #334155;
 }
 :root[data-theme='dark'] {
   --wf-terminal: #0a84ff;
@@ -1431,6 +1486,19 @@ a.list-row > .icon:last-child {
   --wf-soft: rgba(10, 132, 255, 0.2);
   --wf-soft-text: #f5f5f7;
   --wf-canvas-dot: rgba(255, 255, 255, 0.08);
+  --wf-back: #7c8aa0;
+  --role-insurance-bg: #1e3a6e;
+  --role-insurance-text: #bfdbfe;
+  --role-expert-bg: #4a2370;
+  --role-expert-text: #e9d5ff;
+  --role-repairer-bg: #6b2f12;
+  --role-repairer-text: #fed7aa;
+  --role-fleet-bg: #134e4a;
+  --role-fleet-text: #99f6e4;
+  --role-manufacturer-bg: #6b1a41;
+  --role-manufacturer-text: #fbcfe8;
+  --role-default-bg: #334155;
+  --role-default-text: #e2e8f0;
 }
 
 .wf-canvas {
@@ -1507,18 +1575,49 @@ a.list-row > .icon:last-child {
 .wf-edge-label.dim {
   opacity: 0.22;
 }
+.wf-edge.back {
+  stroke: var(--wf-back);
+  stroke-dasharray: 5 5;
+}
+.wf-arrowhead.back {
+  stroke: var(--wf-back);
+}
 .wf-edge-label {
   position: absolute;
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  transition: opacity 0.2s var(--ease);
+}
+.wf-edge-text {
+  height: 22px;
+  padding: 0 7px;
   border-radius: 6px;
   background: var(--surface);
   color: var(--text);
   font-size: 13px;
   font-weight: 500;
+  line-height: 22px;
   white-space: nowrap;
-  pointer-events: none;
-  transition: opacity 0.2s var(--ease);
+}
+/* Τα μεγέθη είναι ίδια με τα ROLE_* του WorkflowDiagram.tsx (από εκεί υπολογίζεται ο χώρος στη διάταξη) */
+.wf-roles {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  max-width: 190px;
+}
+.wf-role {
+  height: 19px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 19px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .wf-node {
@@ -1562,12 +1661,12 @@ a.list-row > .icon:last-child {
 .wf-color-red { --wf-terminal: #c62828; --wf-strong: #e5534b; --wf-soft: #fbdada; --wf-line: #d64541; }
 .wf-color-purple { --wf-terminal: #6e3fc4; --wf-strong: #9468e0; --wf-soft: #e7dcfa; --wf-line: #8657d6; }
 .wf-color-gray { --wf-terminal: #48484a; --wf-strong: #8e8e93; --wf-soft: #e5e5ea; --wf-line: #8e8e93; }
-:root[data-theme='dark'] .wf-color-blue { --wf-terminal: #0a84ff; --wf-strong: #2f6fd6; --wf-soft: rgba(10, 132, 255, 0.2); --wf-line: #0a84ff; }
-:root[data-theme='dark'] .wf-color-green { --wf-terminal: #30d158; --wf-strong: #248a3d; --wf-soft: rgba(48, 209, 88, 0.2); --wf-line: #30d158; }
-:root[data-theme='dark'] .wf-color-orange { --wf-terminal: #ff9f0a; --wf-strong: #c46f00; --wf-soft: rgba(255, 159, 10, 0.2); --wf-line: #ff9f0a; }
-:root[data-theme='dark'] .wf-color-red { --wf-terminal: #ff453a; --wf-strong: #c9342b; --wf-soft: rgba(255, 69, 58, 0.2); --wf-line: #ff453a; }
-:root[data-theme='dark'] .wf-color-purple { --wf-terminal: #bf5af2; --wf-strong: #8944ab; --wf-soft: rgba(191, 90, 242, 0.2); --wf-line: #bf5af2; }
-:root[data-theme='dark'] .wf-color-gray { --wf-terminal: #8e8e93; --wf-strong: #636366; --wf-soft: rgba(142, 142, 147, 0.22); --wf-line: #8e8e93; }
+:root[data-theme='dark'] .wf-color-blue:not(.wf-export *) { --wf-terminal: #0a84ff; --wf-strong: #2f6fd6; --wf-soft: rgba(10, 132, 255, 0.2); --wf-line: #0a84ff; }
+:root[data-theme='dark'] .wf-color-green:not(.wf-export *) { --wf-terminal: #248a3d; --wf-strong: #248a3d; --wf-soft: rgba(48, 209, 88, 0.2); --wf-line: #30d158; }
+:root[data-theme='dark'] .wf-color-orange:not(.wf-export *) { --wf-terminal: #ff9f0a; --wf-strong: #c46f00; --wf-soft: rgba(255, 159, 10, 0.2); --wf-line: #ff9f0a; }
+:root[data-theme='dark'] .wf-color-red:not(.wf-export *) { --wf-terminal: #c9342b; --wf-strong: #c9342b; --wf-soft: rgba(255, 69, 58, 0.2); --wf-line: #ff453a; }
+:root[data-theme='dark'] .wf-color-purple:not(.wf-export *) { --wf-terminal: #bf5af2; --wf-strong: #8944ab; --wf-soft: rgba(191, 90, 242, 0.2); --wf-line: #bf5af2; }
+:root[data-theme='dark'] .wf-color-gray:not(.wf-export *) { --wf-terminal: #8e8e93; --wf-strong: #636366; --wf-soft: rgba(142, 142, 147, 0.22); --wf-line: #8e8e93; }
 
 /* επιλογή χρώματος στη φόρμα του βήματος */
 .swatches {
@@ -1637,6 +1736,17 @@ a.list-row > .icon:last-child {
 }
 .context-menu-gap {
   width: 14px;
+}
+
+/* Αντίγραφο του διαγράμματος για την εξαγωγή σε PNG (lib/diagram-png.ts): παίρνει τις μεταβλητές του ανοιχτού θέματος */
+.wf-export {
+  overflow: hidden;
+  background: var(--surface);
+  color: var(--text);
+}
+.wf-export * {
+  animation: none !important;
+  transition: none !important;
 }
 
 /* τελείες σύνδεσης: φαίνονται με hover στο βήμα, και σε όλα όσο τραβάς γραμμή */
@@ -1833,6 +1943,10 @@ a.list-row > .icon:last-child {
 .wf-key-process {
   border-radius: 3px;
   background: var(--wf-strong);
+}
+.wf-key-back {
+  height: 0;
+  border-top: 2px dashed var(--wf-back);
 }
 .wf-key-decision {
   width: 11px;
@@ -2450,6 +2564,20 @@ a.list-row > .icon:last-child {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.spotlight-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.spotlight-path {
+  color: var(--text-3);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.spotlight-item.active .spotlight-path {
+  color: rgba(255, 255, 255, 0.82);
 }
 .spotlight-sub {
   flex: none;
@@ -3597,6 +3725,44 @@ a.chain-pill:hover {
 .add-action:hover {
   background: var(--accent-soft);
   border-color: var(--accent);
+}
+/* «Προσθήκη ενέργειας» και «Μόνο περιγραφή» δίπλα δίπλα */
+.add-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.add-action-row > * {
+  flex: 1 1 200px;
+}
+.action-edit-body > .add-action {
+  width: auto;
+  align-self: flex-start;
+  height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+.action-field-label {
+  margin-bottom: -5px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+/* το μενού επιλογής (τύπου ή rule) βγαίνει έξω από την κάρτα */
+.action-edit-card:has(.picker) {
+  overflow: visible;
+}
+.action-edit-card:has(.picker) .action-edit-head {
+  border-radius: var(--r) var(--r) 0 0;
+}
+.action-incomplete {
+  color: var(--red);
+  font-size: 13px;
+}
+.action-description {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .picker-menu li.picker-create {
   color: var(--accent-text);

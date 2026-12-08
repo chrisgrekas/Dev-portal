@@ -38,8 +38,14 @@ export function newAction(type: Pick<ActionType, 'name' | 'layout'>): RuleAction
   return a;
 }
 
+/** Ενέργεια χωρίς τύπο: μόνο περιγραφή. Ο τύπος μπορεί να μπει αργότερα. */
+export const newDescriptionAction = (): RuleAction => ({ id: newActionId(), layout: 'text' });
+
+/** Κάθε ενέργεια θέλει τύπο ή περιγραφή (το ελέγχει και ο server). */
+export const isIncomplete = (a: RuleAction) => !a.typeName && !a.description?.trim();
+
 const ACTION_KEYS: (keyof RuleAction)[] = [
-  'id', 'branch', 'typeName', 'layout', 'title', 'method', 'url', 'headers', 'request', 'response',
+  'id', 'branch', 'typeName', 'layout', 'description', 'title', 'method', 'url', 'headers', 'request', 'response',
   'content', 'targetRuleId', 'targetRuleName', 'statusName', 'conditionNote',
 ];
 

@@ -8,7 +8,7 @@ import { VersionDiff } from '../../components/actions/ActionsDiff';
 import { CustomersField, EnvironmentsField } from '../../components/Pickers';
 import { Sheet } from '../../components/Sheet';
 import { Badge, Field, Segmented } from '../../components/ui';
-import { BRANCH_META, BRANCHES, inBranch, joinBranches, sameContent } from '../../lib/actions';
+import { BRANCH_META, BRANCHES, inBranch, isIncomplete, joinBranches, sameContent } from '../../lib/actions';
 
 type Draft = { code: string; triggerCondition: string; actions: RuleAction[] };
 
@@ -111,7 +111,7 @@ export function NewRuleSheet({
       onClose={onClose}
       onSubmit={() => m.mutate()}
       submitLabel="Δημιουργία"
-      submitDisabled={!name.trim()}
+      submitDisabled={!name.trim() || draft.actions.some(isIncomplete)}
       busy={m.isPending}
       error={m.error}
     >
@@ -234,7 +234,7 @@ export function NewVersionSheet({ rule, onClose }: { rule: Rule; onClose: () => 
       onClose={onClose}
       onSubmit={() => m.mutate()}
       submitLabel={`Αποθήκευση v${nextVersion}`}
-      submitDisabled={unchanged || !reason.trim()}
+      submitDisabled={unchanged || !reason.trim() || draft.actions.some(isIncomplete)}
       busy={m.isPending}
       error={m.error}
       footer={unchanged && <span className="sheet-footer-note">Καμία αλλαγή ακόμα</span>}

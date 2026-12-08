@@ -3,11 +3,12 @@ import { ACTION_FIELDS, BRANCH_META, BRANCHES, branchOf, inBranch } from '../../
 import { DiffView } from '../Code';
 import { Badge, Empty } from '../ui';
 
-const label = (a: RuleAction) => `${a.typeName}${a.title ? ` — ${a.title}` : ''}`;
+const label = (a: RuleAction) => [a.typeName, a.title].filter(Boolean).join(' — ') || 'Περιγραφή';
 
 /** Αναγνώσιμο κείμενο μιας ενέργειας — για όσες προστέθηκαν/αφαιρέθηκαν ολόκληρες. */
 function serialize(a: RuleAction) {
   const lines = [label(a)];
+  if (a.description) lines.push('── Περιγραφή ──', a.description);
   for (const f of ACTION_FIELDS[a.layout]) {
     const v = a[f.key];
     if (v === undefined || v === null || v === '') continue;
@@ -27,6 +28,7 @@ function ChangedFields({ before, after, index }: { before: RuleAction; after: Ru
   const fields = [
     { key: 'typeName' as const, label: 'Τύπος' },
     { key: 'title' as const, label: 'Τίτλος' },
+    { key: 'description' as const, label: 'Περιγραφή', long: true },
     ...ACTION_FIELDS[after.layout],
   ];
   return (
@@ -194,7 +196,7 @@ export function ActionsDiff({ before, after, skip }: { before: RuleAction[]; aft
             <DiffView
               oldText={c.kind === 'removed' ? serialize(a) : ''}
               newText={c.kind === 'added' ? serialize(a) : ''}
-              label={`#${c.index + 1} · ${a.typeName}`}
+              label={`#${c.index + 1} · ${a.typeName ?? 'Περιγραφή'}`}
             />
           </section>
         );

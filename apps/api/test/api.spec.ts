@@ -232,6 +232,157 @@ describe('Dev Portal API', () => {
     });
   });
 
+  describe('workflow markdown import / export', () => {
+    const server = () => app.getHttpServer();
+    const post = (path: string, body: object) => request(server()).post(`/api/v1/workflows${path}`).set(auth()).send(body);
+    const get = (path: string) => request(server()).get(`/api/v1/workflows${path}`).set(auth());
+    const md = (rows: string[], head = '# Workflow: Md wf\nTrigger: Νέος φάκελος\n') =>
+      [head, '| Κατάσταση | Επόμενη κατάσταση | Ρόλοι |', '|---|---|---|', ...rows].join('\n');
+    const BASE = md([
+      '| Νέος | Σε εκτίμηση | Πραγματογνώμονας |',
+      '| Νέος | Ακυρωμένος | Ασφαλιστική, Συνεργείο |',
+      '| Σε εκτίμηση | Ολοκληρωμένος | |',
+      '| Ολοκληρωμένος | | |',
+    ]);
+    // δικός του πελάτης, για να μην επηρεάζονται τα tests που μετρούν τα δεδομένα του πελάτη 1
+    let customerId: number;
+    beforeAll(async () => {
+      customerId = (await request(server()).post('/api/v1/customers').set(auth())
+        .send({ customerNumber: '8450001', name: 'Md customer', type: 'fleet' }).expect(201)).body.id;
+    });
+    const create = async (markdown = BASE) => (await post('/import', { markdown, customerIds: [customerId], reason: 'αρχικό' }).expect(201)).body;
+    const edges = async (id: number) => {
+      const g = (await get(`/${id}/graph`).expect(200)).body;
+      const name = (x: number) => g.nodes.find((n: any) => n.id === x).name;
+      return g.edges.map((e: any) => [name(e.source), name(e.target), e.roles]);
+    };
+
+    it('preview writes nothing; import creates steps, transitions, roles and the customer link', async () => {
+      const before = (await get('?pageSize=1').expect(200)).body.total;
+      const p = await post('/import/preview', { markdown: BASE }).expect(200);
+      expect(p.body).toMatchObject({ errors: [], token: null, hasChanges: true });
+      expect(p.body.steps.added).toEqual(['Νέος', 'Σε εκτίμηση', 'Ολοκληρωμένος', 'Ακυρωμένος']);
+      expect((await get('?pageSize=1').expect(200)).body.total).toBe(before);
+
+      const wf = await create();
+      expect(wf).toMatchObject({ name: 'Md wf', trigger: 'Νέος φάκελος' });
+      expect(wf.customers.map((c: any) => c.id)).toEqual([customerId]);
+      expect(wf.steps.map((s: any) => s.name)).toEqual(['Νέος', 'Σε εκτίμηση', 'Ολοκληρωμένος', 'Ακυρωμένος']);
+      const e = await edges(wf.id);
+      expect(e).toHaveLength(3);
+      expect(e).toEqual(expect.arrayContaining([
+        ['Νέος', 'Σε εκτίμηση', ['Πραγματογνώμονας']],
+        ['Νέος', 'Ακυρωμένος', ['Ασφαλιστική', 'Συνεργείο']],
+        ['Σε εκτίμηση', 'Ολοκληρωμένος', []],
+      ]));
+    });
+
+    it('update matches by name and keeps position, look, notes and rulesets; missing items stay by default', async () => {
+      const wf = await create();
+      const step = wf.steps[0];
+      await request(server()).put(`/api/v1/workflows/${wf.id}/layout`).set(auth()).send({ positions: [{ stepId: step.id, x: 50, y: 60 }] }).expect(200);
+      await request(server()).patch(`/api/v1/workflows/${wf.id}/steps/${step.id}`).set(auth())
+        .send({ color: 'green', description: 'σημείωση', reason: 'r' }).expect(200);
+      const rs = await request(server()).post('/api/v1/rulesets').set(auth()).send({ name: 'Md ruleset', stepIds: [step.id] }).expect(201);
+
+      // άλλα κεφαλαία, τόνοι και κενά = ίδια κατάσταση
+      const markdown = md(['| ΝΕΟΣ | σε  εκτίμηση | Συνεργείο |', '| Σε εκτίμηση | Σε αναμονή | |'], '# Workflow: Md wf 2\n');
+      const p = (await post('/import/preview', { markdown, workflowId: wf.id }).expect(200)).body;
+      expect(p.name).toEqual({ from: 'Md wf', to: 'Md wf 2' });
+      expect(p.trigger).toBeNull(); // δεν γράφτηκε στο αρχείο -> δεν αλλάζει
+      expect(p.steps.added).toEqual(['Σε αναμονή']);
+      expect(p.steps.missing.map((s: any) => s.name)).toEqual(['Ολοκληρωμένος', 'Ακυρωμένος']);
+      expect(p.transitions.changed).toEqual([expect.objectContaining({ before: ['Πραγματογνώμονας'], after: ['Συνεργείο'] })]);
+      expect(p.transitions.missing).toHaveLength(2);
+
+      const after = (await post('/import', { markdown, workflowId: wf.id, token: p.token, reason: 'ενημέρωση' }).expect(201)).body;
+      expect(after).toMatchObject({ name: 'Md wf 2', trigger: 'Νέος φάκελος' });
+      expect(after.steps).toHaveLength(5);
+      expect(await edges(wf.id)).toHaveLength(4);
+      const node = (await get(`/${wf.id}/graph`).expect(200)).body.nodes.find((n: any) => n.id === step.id);
+      expect(node).toMatchObject({ name: 'Νέος', x: 50, y: 60, color: 'green', description: 'σημείωση' });
+      expect(node.rulesets.map((r: any) => r.id)).toEqual([rs.body.id]);
+      const log = await request(server()).get(`/api/v1/changelog?entityType=Workflow&entityId=${wf.id}`).set(auth()).expect(200);
+      expect(log.body.items[0]).toMatchObject({ action: 'import markdown', reason: 'ενημέρωση', author: 'admin@example.com' });
+    });
+
+    it('deleteMissing removes only what is not in the file', async () => {
+      const wf = await create();
+      const markdown = md(['| Νέος | Σε εκτίμηση | Πραγματογνώμονας |', '| Σε εκτίμηση | | |']);
+      const p = (await post('/import/preview', { markdown, workflowId: wf.id }).expect(200)).body;
+      expect(p.hasChanges).toBe(false);
+      await post('/import', { markdown, workflowId: wf.id, token: p.token, reason: 'r' }).expect(400); // τίποτα να αλλάξει
+      const after = (await post('/import', { markdown, workflowId: wf.id, token: p.token, deleteMissing: true, reason: 'r' }).expect(201)).body;
+      expect(after.steps.map((s: any) => s.id)).toEqual([wf.steps[0].id, wf.steps[1].id]);
+      expect(await edges(wf.id)).toEqual([['Νέος', 'Σε εκτίμηση', ['Πραγματογνώμονας']]]);
+    });
+
+    it('export then import changes nothing, even with | and \\ in names', async () => {
+      const odd = await create(md(
+        [String.raw`| A \| B | C\\D | Ρόλος \| 1, x_y |`, String.raw`| C\\D | A \| B | |`],
+        String.raw`# Workflow: Π \| Q` + '\n' + String.raw`Trigger: a \| b` + '\n',
+      ));
+      expect(odd).toMatchObject({ name: 'Π | Q', trigger: 'a | b' });
+      expect(odd.steps.map((s: any) => s.name)).toEqual(['A | B', 'C\\D']);
+      for (const id of [odd.id, (await create()).id, 1]) {
+        const { markdown } = (await get(`/${id}/markdown`).expect(200)).body;
+        const p = (await post('/import/preview', { markdown, workflowId: id }).expect(200)).body;
+        expect(p).toMatchObject({
+          errors: [], name: null, trigger: null, hasChanges: false,
+          steps: { added: [], missing: [] }, transitions: { added: [], changed: [], missing: [] },
+        });
+      }
+    });
+
+    it('refuses to apply when the workflow changed after the preview', async () => {
+      const wf = await create();
+      const markdown = md(['| Νέος | Άλλη | |']);
+      const p = (await post('/import/preview', { markdown, workflowId: wf.id }).expect(200)).body;
+      await post('/import', { markdown, workflowId: wf.id, reason: 'r' }).expect(400); // χωρίς token
+      await post(`/${wf.id}/transitions`, { fromStepId: wf.steps[1].id, toStepId: wf.steps[0].id }).expect(201);
+      await post('/import', { markdown, workflowId: wf.id, token: p.token, reason: 'r' }).expect(409);
+      expect((await get(`/${wf.id}`).expect(200)).body.steps).toHaveLength(4);
+    });
+
+    it('reports errors with line numbers and does not import', async () => {
+      const errorsOf = async (markdown: string) => (await post('/import/preview', { markdown }).expect(200)).body.errors;
+      // γραμμές 6-11
+      const bad = md(['| | B | |', '| A | B | |', '| a | b | x |', '| A | | |', '| C | | Ρόλος |', '| A | B | C | D |']);
+      expect((await errorsOf(bad)).map((e: any) => e.line).sort((a: number, b: number) => a - b)).toEqual([6, 8, 9, 10, 11]);
+      await post('/import', { markdown: bad, reason: 'r' }).expect(400);
+      expect(await errorsOf('# Workflow: X\nTrigger: y\n| Κατάσταση | Ρόλοι |\n|---|---|\n| A | |'))
+        .toEqual([{ line: 3, message: 'Λείπει η στήλη «Επόμενη κατάσταση».' }]);
+      expect(await errorsOf('# Workflow: X\nTrigger: y')).toHaveLength(1); // χωρίς πίνακα
+      expect(await errorsOf(md(['| A | B | |'], ''))).toHaveLength(2); // λείπουν όνομα και trigger
+      await post('/import/preview', { markdown: BASE, workflowId: 999999 }).expect(404);
+    });
+
+    it('asks for different names when the workflow has duplicate step names', async () => {
+      const wf = await create();
+      await post(`/${wf.id}/steps`, { name: 'ΝΕΟΣ' }).expect(201);
+      const p = (await post('/import/preview', { markdown: BASE, workflowId: wf.id }).expect(200)).body;
+      expect(p.errors).toHaveLength(1);
+      expect(p.errors[0].message).toContain('«Νέος»');
+    });
+
+    it('roles can be set without markdown; a viewer can export but not import', async () => {
+      const wf = await create();
+      const [a, b] = wf.steps;
+      const t = await post(`/${wf.id}/transitions`, { fromStepId: b.id, toStepId: a.id, roles: [' Συνεργείο ', 'συνεργείο'] }).expect(201);
+      expect(t.body.roles).toEqual(['Συνεργείο']);
+      const patch = (id: number, body: object) =>
+        request(server()).patch(`/api/v1/workflows/${id}/transitions/${t.body.id}`).set(auth()).send(body);
+      expect((await patch(wf.id, { roles: ['Ασφαλιστική'], reason: 'r' }).expect(200)).body.roles).toEqual(['Ασφαλιστική']);
+      await patch(wf.id, { roles: ['a,b'], reason: 'r' }).expect(400);
+      await patch(wf.id, { roles: [] }).expect(400); // θέλει reason
+      await patch(1, { roles: [], reason: 'r' }).expect(404); // μετάβαση άλλου workflow
+
+      const key = (await request(server()).post('/api/v1/api-keys').set(auth()).send({ name: 'md-viewer' }).expect(201)).body.key;
+      await request(server()).post('/api/v1/workflows/import').set('X-API-Key', key).send({ markdown: BASE, reason: 'r' }).expect(403);
+      await request(server()).get(`/api/v1/workflows/${wf.id}/markdown`).set('X-API-Key', key).expect(200);
+    });
+  });
+
   describe('workflows per customer', () => {
     const server = () => app.getHttpServer();
 
@@ -777,6 +928,26 @@ describe('Dev Portal API', () => {
       expect(rule.body.currentVersion.actions.map((a: any) => a.branch)).toEqual(['pass', 'pass', 'pass', 'pass']);
     });
 
+    it('actions have a description; the type is optional when there is one', async () => {
+      const rule = await newRule('actionDescription', [
+        { ...text('a'), description: 'Δείχνει μήνυμα' },
+        { id: 'b', layout: 'text', branch: 'fail', description: 'Δεν κάνει τίποτα' },
+      ]);
+      const get = async () => (await request(server()).get(`/api/v1/rules/${rule.id}`).set(auth()).expect(200)).body.currentVersion;
+      expect((await get()).actions).toEqual([
+        { ...text('a'), branch: 'pass', description: 'Δείχνει μήνυμα' },
+        { id: 'b', layout: 'text', branch: 'fail', description: 'Δεν κάνει τίποτα' },
+      ]);
+      const version = (actions: object[], status: number) =>
+        request(server()).post(`/api/v1/rules/${rule.id}/versions`).set(auth()).send({ actions, reason: 'x' }).expect(status);
+      // αλλαγή μόνο στην περιγραφή = νέα έκδοση
+      await version([{ ...text('a'), description: 'Άλλη περιγραφή' }], 201);
+      expect((await get()).actions[0].description).toBe('Άλλη περιγραφή');
+      await version([{ id: 'c', layout: 'text' }], 400);
+      await version([{ id: 'c', layout: 'text', typeName: '  ', description: ' ' }], 400);
+      await version([{ id: 'c', layout: 'http', description: 'χωρίς τύπο' }], 400);
+    });
+
     it('rejects unknown branches, in the API and in the database', async () => {
       await request(server()).post('/api/v1/rules/2/versions').set(auth()).send({ actions: [text('x', 'maybe')], reason: 'x' }).expect(400);
       const r = await newRule('branchCheck');
@@ -973,6 +1144,37 @@ describe('Dev Portal API', () => {
       expect(field.body.articles.map((a: any) => a.title)).toContain('Πώς γράφεται ένα rule');
       expect(field.body).not.toHaveProperty('fields');
       await request(server()).get('/api/v1/search').set(auth()).expect(400);
+    });
+
+    it('finds rulesets and rules with their path, ignoring accents and case', async () => {
+      const post = (url: string, body: object) => request(server()).post(`/api/v1${url}`).set(auth()).send(body).expect(201);
+      const search = async (q: string, customer?: string) =>
+        (await request(server()).get('/api/v1/search').query({ q, customer }).set(auth()).expect(200)).body;
+      const [c1, c2] = [{ customerNumber: '8450011', name: 'Αναζήτηση Α' }, { customerNumber: '8450012', name: 'Αναζήτηση Β' }];
+      const a = await post('/customers', { ...c1, type: 'insurance' });
+      const b = await post('/customers', { ...c2, type: 'insurance' });
+      const wf = await post('/workflows', { name: 'SP wf', trigger: 'πάντα', customerIds: [a.body.id, b.body.id] });
+      const step = await post(`/workflows/${wf.body.id}/steps`, { name: 'Έλεγχος Παραστατικών', order: 0 });
+      const rule = await post('/rules', { name: 'SP_rule', code: 'spSecretCode', customerIds: [a.body.id] });
+      const rs = await post('/rulesets', { name: 'SP_set', stepIds: [step.body.id], ruleIds: [rule.body.id] });
+      const lone = await post('/rules', { name: 'SPxrule μόνο του', code: '1' });
+
+      // από το status, με κεφαλαία χωρίς τόνους
+      const byStatus = await search('ΠΑΡΑΣΤΑΤΙΚΩΝ');
+      expect(byStatus.rulesets).toEqual([
+        { id: rs.body.id, name: 'SP_set', path: { customer: c1, parts: ['SP wf', 'Έλεγχος Παραστατικών'] }, morePaths: 1 },
+      ]);
+      // ο ανοιχτός πελάτης προηγείται
+      expect((await search('παραστατικων', c2.customerNumber)).rulesets[0].path.customer).toEqual(c2);
+
+      // το _ είναι απλός χαρακτήρας, όχι μπαλαντέρ
+      expect((await search('sp_rule')).rules).toEqual([
+        { id: rule.body.id, name: 'SP_rule', path: { customer: c1, parts: ['SP wf', 'Έλεγχος Παραστατικών', 'SP_set'] }, morePaths: 1 },
+      ]);
+      expect((await search('SPxrule')).rules).toEqual([{ id: lone.body.id, name: 'SPxrule μόνο του', path: null, morePaths: 0 }]);
+      expect((await search('spSecretCode')).rules).toEqual([]);
+      expect((await search('ΑΝΑΖΗΤΗΣΗ α')).customers.map((c: any) => c.customerNumber)).toEqual([c1.customerNumber]);
+      await request(server()).get('/api/v1/search?q=x&customer=12').set(auth()).expect(400);
     });
   });
 

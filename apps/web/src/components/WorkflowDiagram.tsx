@@ -1,10 +1,14 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type Ref } from 'react';
 import type { ElkExtendedEdge, ElkNode, ElkPort } from 'elkjs/lib/elk-api';
 import type { WorkflowGraph } from '../api/types';
 import { Link } from 'react-router-dom';
 import { ErrorState, Icon, IconButton, Loading } from './ui';
+import { diagramToPng } from '../lib/diagram-png';
+import { finalStateColor, getRoleTheme } from '../lib/roles';
 
 export type StepPosition = { stepId: number; x: number; y: number };
+/** Ό,τι μπορεί να ζητήσει η σελίδα από το διάγραμμα. */
+export type DiagramHandle = { toPng: () => Promise<Blob> };
 
 const MIN_ZOOM = 0.3;
 const MAX_ZOOM = 2;
@@ -22,6 +26,14 @@ const MAX_ZOOM = 2;
 
 type Kind = 'terminal' | 'process' | 'decision';
 type Point = { x: number; y: number };
+
+/** Ό,τι γράφεται δίπλα στο βέλος: ετικέτα και ρόλοι, ήδη χωρισμένοι σε γραμμές. */
+interface EdgeLabel {
+  text: string;
+  rows: string[][];
+  w: number;
+  h: number;
+}
 
 interface LaidNode {
   id: number;
@@ -42,7 +54,9 @@ interface LaidEdge {
   source: number;
   target: number;
   points: Point[];
-  label?: { text: string; x: number; y: number; w: number; h: number };
+  /** Προς προηγούμενη κατάσταση (επιστροφή / απόρριψη) */
+  back: boolean;
+  label?: EdgeLabel & { x: number; y: number };
 }
 interface Layout {
   width: number;
@@ -59,6 +73,12 @@ const BASE: Record<Kind, { w: number; h: number }> = {
 const LINE_H = 18;
 const LABEL_FONT = '500 13px "Inter Variable", -apple-system, "Segoe UI", sans-serif';
 const NODE_FONT = '500 14.5px "Inter Variable", -apple-system, "Segoe UI", sans-serif';
+// Ρόλοι δίπλα στα βέλη (ίδια μεγέθη με το .wf-role στο styles.css)
+const ROLE_FONT = '600 11px "Inter Variable", -apple-system, "Segoe UI", sans-serif';
+const ROLE_H = 19;
+const ROLE_GAP = 4;
+const ROLES_MAX_W = 190; // περισσότεροι → επόμενη γραμμή
+const LABEL_OFFSET = 6; // απόσταση από τη γραμμή
 const PAD = 32;
 const DRAG_THRESHOLD = 4; // px πριν θεωρηθεί σύρσιμο (αλλιώς είναι κλικ)
 // Ετικέτες rulesets δίπλα στο βήμα
@@ -99,6 +119,46 @@ function lineCount(text: string, maxW: number) {
     } else current = next;
   }
   return lines;
+}
+
+/**
+ * Ετικέτα και ΟΛΟΙ οι ρόλοι μιας μετάβασης, με το μέγεθός τους. Τις γραμμές τις χωρίζουμε εμείς (όχι το CSS),
+ * ώστε το ELK να κρατάει ακριβώς όσο χώρο θα πιάσουν.
+ */
+function edgeLabel(e: WorkflowGraph['edges'][number]): EdgeLabel | null {
+  const text = e.label?.trim() ?? '';
+  const rows: string[][] = [];
+  let w = text ? textWidth(text, LABEL_FONT) + 14 : 0;
+  let rowW = 0;
+  for (const role of e.roles) {
+    const pill = Math.min(ROLES_MAX_W, Math.ceil(textWidth(role, ROLE_FONT)) + 18);
+    if (rows.length && rowW + ROLE_GAP + pill <= ROLES_MAX_W) {
+      rows[rows.length - 1].push(role);
+      rowW += ROLE_GAP + pill;
+    } else {
+      rows.push([role]);
+      rowW = pill;
+    }
+    w = Math.max(w, rowW);
+  }
+  const lines = [...(text ? [22] : []), ...rows.map(() => ROLE_H)];
+  if (!lines.length) return null;
+  return { text, rows, w: Math.ceil(w), h: lines.reduce((a, b) => a + b, 0) + (lines.length - 1) * ROLE_GAP };
+}
+
+/**
+ * Ποιες μεταβάσεις πάνε προς τα πίσω: στόχος πιο αριστερά, ή πιο πάνω όταν η ροή είναι κάθετη.
+ * Η φορά βγαίνει από τις πραγματικές θέσεις, γιατί τα βήματα μπορεί να έχουν μετακινηθεί με το χέρι.
+ */
+function withDirection(nodes: LaidNode[], edges: LaidEdge[]): LaidEdge[] {
+  const center = new Map(nodes.map((n) => [n.id, { x: n.x + n.w / 2, y: n.y + n.h / 2 }]));
+  const delta = (e: LaidEdge) => {
+    const a = center.get(e.source)!, b = center.get(e.target)!;
+    return { x: b.x - a.x, y: b.y - a.y };
+  };
+  const total = edges.reduce((t, e) => ({ x: t.x + Math.abs(delta(e).x), y: t.y + Math.abs(delta(e).y) }), { x: 0, y: 0 });
+  const axis = total.x >= total.y ? 'x' : 'y';
+  return edges.map((e) => ({ ...e, back: delta(e)[axis] < -20 })); // 20px ανοχή: ίδια στήλη / γραμμή δεν είναι επιστροφή
 }
 
 function classify(graph: WorkflowGraph) {
@@ -204,11 +264,25 @@ async function computeLayout(graph: WorkflowGraph, direction: Direction): Promis
     outs.forEach((e, i) => outPort.set(e.id, `n${nid}-${sides[Math.min(i, sides.length - 1)]}`));
   }
 
+  const labels = new Map(graph.edges.map((e) => [e.id, edgeLabel(e)]));
+  // τελικές = χωρίς επόμενη κατάσταση (η θηλιά στον εαυτό της δεν μετράει)
+  const hasNext = new Set(graph.edges.filter((e) => e.source !== e.target).map((e) => e.source));
   const edges: ElkExtendedEdge[] = graph.edges.map((e) => ({
     id: `e${e.id}`,
     sources: [outPort.get(e.id) ?? `n${e.source}`],
     targets: [kinds.get(e.target) === 'decision' ? `n${e.target}-${direction === 'RIGHT' ? 'WEST' : 'NORTH'}` : `n${e.target}`],
-    labels: e.label ? [{ id: `l${e.id}`, text: e.label, width: textWidth(e.label, LABEL_FONT) + 14, height: 22 }] : [],
+    labels: [labels.get(e.id)].flatMap((l) =>
+      l
+        ? [{
+            id: `l${e.id}`,
+            text: 'label',
+            width: l.w,
+            height: l.h,
+            // οι ρόλοι στη μέση του βέλους· σκέτη ετικέτα (Yes/No) κοντά στην αρχή του, όπως πάντα
+            layoutOptions: { 'elk.edgeLabels.placement': l.rows.length ? 'CENTER' : 'TAIL' },
+          }]
+        : [],
+    ),
   }));
 
   const result = await elk.layout({
@@ -221,14 +295,16 @@ async function computeLayout(graph: WorkflowGraph, direction: Direction): Promis
       'elk.spacing.nodeNode': '56',
       'elk.spacing.edgeNode': '32',
       'elk.spacing.edgeEdge': '20',
-      'elk.spacing.edgeLabel': '6',
-      'elk.layered.spacing.nodeNodeBetweenLayers': direction === 'RIGHT' ? '80' : '44',
+      'elk.spacing.edgeLabel': String(LABEL_OFFSET),
+      // πάνω από τη γραμμή όταν πάει μπροστά, κάτω όταν επιστρέφει → δεν συμπίπτουν στα ζευγάρια Α ⇄ Β
+      'elk.layered.edgeLabels.sideSelection': 'DIRECTION_UP',
+      // Με ρόλους, το ELK βάζει την απόσταση και στις δύο πλευρές τους: στήλη → 50 → ρόλοι (έως 190) → 50 → στήλη.
+      'elk.layered.spacing.nodeNodeBetweenLayers': direction === 'DOWN' ? '44' : graph.edges.some((e) => e.roles.length) ? '50' : '80',
       'elk.layered.spacing.edgeNodeBetweenLayers': '32',
       'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF',
       // Η σειρά των βημάτων ορίζει ποιες μεταβάσεις είναι «προς τα πίσω».
       'elk.layered.cycleBreaking.strategy': 'MODEL_ORDER',
       'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
-      'elk.edgeLabels.placement': 'TAIL',
     },
     children,
     edges,
@@ -248,7 +324,8 @@ async function computeLayout(graph: WorkflowGraph, direction: Direction): Promis
         kind: kinds.get(id)!,
         rulesetCount: n.rulesets.length,
         notes: n.description,
-        color: n.color,
+        // ό,τι διάλεξε ο χρήστης υπερισχύει του αυτόματου πράσινου / κόκκινου
+        color: n.color ?? (hasNext.has(id) ? null : finalStateColor(n.name)),
         x,
         y,
         w: sizes.get(id)!.w,
@@ -262,17 +339,18 @@ async function computeLayout(graph: WorkflowGraph, direction: Direction): Promis
     const id = Number(e.id.slice(1));
     const src = graph.edges.find((x) => x.id === id)!;
     const l = e.labels?.[0];
-    let label = l?.text ? { text: l.text, x: l.x ?? 0, y: l.y ?? 0, w: l.width ?? 0, h: l.height ?? 0 } : undefined;
+    const content = labels.get(id);
+    let label = content && l ? { ...content, x: l.x ?? 0, y: l.y ?? 0 } : undefined;
     if (src.source === src.target) {
       const n = nodeById.get(src.source)!;
       if (label) label = { ...label, ...selfLoopLabel(n, label) };
       const points = selfLoop(n);
       minX = Math.min(minX, points[1].x - PAD / 2, label ? label.x - PAD / 2 : 0);
-      return { id, source: src.source, target: src.target, points, label };
+      return { id, source: src.source, target: src.target, points, back: false, label };
     }
     const s = e.sections?.[0];
     const points = s ? [s.startPoint, ...(s.bendPoints ?? []), s.endPoint] : [];
-    return { id, source: src.source, target: src.target, points, label };
+    return { id, source: src.source, target: src.target, points, back: false, label };
   });
   // αν μια θηλιά βγαίνει αριστερά από τον καμβά, μετακινούμε όλο το διάγραμμα δεξιά
   const shift = -minX;
@@ -286,7 +364,7 @@ async function computeLayout(graph: WorkflowGraph, direction: Direction): Promis
       if (e.label) e.label.x += shift;
     }
   }
-  return { width: (result.width ?? 0) + shift, height: result.height ?? 0, nodes: laidNodes, edges: laidEdges };
+  return { width: (result.width ?? 0) + shift, height: result.height ?? 0, nodes: laidNodes, edges: withDirection(laidNodes, laidEdges) };
 }
 
 type Rect = { x: number; y: number; w: number; h: number };
@@ -337,6 +415,54 @@ function route(a: Rect, b: Rect, shift: number): Point[] {
   return pts.filter((p, i) => i === 0 || Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y) > 0.5);
 }
 
+const overlap = (a: Rect, b: Rect, gap: number) =>
+  a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
+
+/**
+ * Θέση ετικέτας για βέλος που σχεδιάσαμε εμείς: η πρώτη που δεν ακουμπά βήμα, άλλη ετικέτα ή άλλο βέλος
+ * (αν δεν υπάρχει, αυτή με τις λιγότερες επαφές). Προτιμά το μεγαλύτερο τμήμα και τη μέση του·
+ * οριζόντιο τμήμα: πάνω (μπροστά) / κάτω (επιστροφή), κάθετο: δεξιά / αριστερά.
+ */
+function placeLabel(e: LaidEdge, edges: LaidEdge[], taken: Rect[]): Point {
+  const { w, h } = e.label!;
+  const segments = e.points.slice(1).map((b, i) => ({ a: e.points[i], b, len: Math.hypot(b.x - e.points[i].x, b.y - e.points[i].y) }));
+  segments.sort((a, b) => b.len - a.len);
+  // τα βέλη ως λεπτά ορθογώνια (όλα τα τμήματα είναι οριζόντια ή κάθετα)
+  const rects = (o: LaidEdge) =>
+    o.points.slice(1).map((b, i): Rect => {
+      const a = o.points[i];
+      return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
+    });
+  const own = rects(e); // να μη σκεπάζει ούτε τις γωνίες του δικού του βέλους
+  const lines = edges.filter((o) => o !== e).flatMap(rects);
+  let best: Point = { x: 0, y: 0 };
+  let bestScore = Infinity;
+  for (const opposite of [false, true]) {
+    for (const { a, b } of segments) {
+      for (const t of [0.5, 0.35, 0.65, 0.2, 0.8]) {
+        const m = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+        const second = e.back !== opposite; // κάτω / αριστερά
+        const horizontal = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y);
+        const at = horizontal
+          ? { x: m.x - w / 2, y: second ? m.y + LABEL_OFFSET : m.y - LABEL_OFFSET - h }
+          : { x: second ? m.x - LABEL_OFFSET - w : m.x + LABEL_OFFSET, y: m.y - h / 2 };
+        const r = { x: Math.max(4, at.x), y: Math.max(4, at.y), w, h };
+        // περιθώριο στα βέλη > LABEL_OFFSET: αποφεύγει και τα κομμάτια που μοιράζονται δύο βέλη (δεν θα φαινόταν ποιανού είναι)
+        const score =
+          taken.filter((o) => overlap(r, o, 2)).length * 10 +
+          lines.filter((o) => overlap(r, o, LABEL_OFFSET + 1)).length * 2 +
+          own.filter((o) => overlap(r, o, 0)).length;
+        if (score < bestScore) {
+          bestScore = score;
+          best = { x: r.x, y: r.y };
+        }
+        if (score === 0) return best;
+      }
+    }
+  }
+  return best;
+}
+
 /** Εφαρμόζει τις θέσεις (αποθηκευμένες ή του συρσίματος) πάνω στη διάταξη του ELK. */
 function applyPositions(base: Layout, pos: Map<number, Point>): Layout {
   if (!pos.size) return base;
@@ -349,34 +475,54 @@ function applyPositions(base: Layout, pos: Map<number, Point>): Layout {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const moved = new Set(nodes.filter((n, i) => n !== base.nodes[i]).map((n) => n.id));
   const pairs = new Set(base.edges.map((e) => `${e.source}>${e.target}`));
-  const edges = base.edges.map((e) => {
+  const edges = withDirection(nodes, base.edges).map((e) => {
     if (!moved.has(e.source) && !moved.has(e.target)) return e;
     // αν υπάρχει και η αντίθετη μετάβαση, τις ξεχωρίζουμε λίγο για να μη πέφτουν η μία πάνω στην άλλη
     const shift = pairs.has(`${e.target}>${e.source}`) ? (e.source < e.target ? -10 : 10) : 0;
     const points = route(byId.get(e.source)!, byId.get(e.target)!, shift);
-    let label = e.label;
-    if (label && e.source === e.target) {
-      label = { ...label, ...selfLoopLabel(byId.get(e.source)!, label) };
-    } else if (label) {
-      // στη μέση του μεγαλύτερου τμήματος
-      const seg = (i: number) => Math.hypot(points[i + 1].x - points[i].x, points[i + 1].y - points[i].y);
-      let best = 0;
-      for (let i = 1; i < points.length - 1; i++) if (seg(i) > seg(best)) best = i;
-      const m = { x: (points[best].x + points[best + 1].x) / 2, y: (points[best].y + points[best + 1].y) / 2 };
-      label = { ...label, x: m.x - label.w / 2, y: m.y - label.h / 2 };
-    }
+    const label = e.label && e.source === e.target ? { ...e.label, ...selfLoopLabel(byId.get(e.source)!, e.label) } : e.label;
     return { ...e, points, label };
   });
+  // οι ετικέτες μετά τα βέλη, για να ξέρουμε τι να αποφύγουν
+  const toPlace = new Set(edges.filter((e) => e.label && e.source !== e.target && (moved.has(e.source) || moved.has(e.target))));
+  const taken: Rect[] = [...nodes, ...edges.flatMap((e) => (e.label && !toPlace.has(e) ? [e.label] : []))];
+  for (const e of toPlace) {
+    e.label = { ...e.label!, ...placeLabel(e, edges, taken) };
+    taken.push(e.label);
+  }
   let width = base.width, height = base.height;
   for (const n of nodes) {
     width = Math.max(width, n.x + n.w + PAD, n.tags ? n.tags.x + n.tags.w + PAD : 0);
     height = Math.max(height, n.y + n.h + PAD, n.tags ? n.tags.y + n.tags.h + PAD : 0);
   }
-  for (const e of edges) for (const p of e.points) {
-    width = Math.max(width, p.x + PAD);
-    height = Math.max(height, p.y + PAD);
+  for (const e of edges) {
+    for (const p of e.points) {
+      width = Math.max(width, p.x + PAD);
+      height = Math.max(height, p.y + PAD);
+    }
+    if (e.label) {
+      width = Math.max(width, e.label.x + e.label.w + PAD / 2);
+      height = Math.max(height, e.label.y + e.label.h + PAD / 2);
+    }
   }
   return { width, height, nodes, edges };
+}
+
+/** Το κομμάτι του καμβά που έχει περιεχόμενο, με περιθώριο (για την εξαγωγή σε PNG). */
+function contentBox({ nodes, edges }: Layout, withTags: boolean): Rect {
+  const rects: Rect[] = [
+    ...nodes,
+    ...(withTags ? nodes.flatMap((n) => n.tags ?? []) : []),
+    ...edges.flatMap((e) => [...e.points.map((p) => ({ ...p, w: 0, h: 0 })), ...(e.label ? [e.label] : [])]),
+  ];
+  const x = Math.floor(Math.min(...rects.map((r) => r.x))) - PAD;
+  const y = Math.floor(Math.min(...rects.map((r) => r.y))) - PAD;
+  return {
+    x,
+    y,
+    w: Math.ceil(Math.max(...rects.map((r) => r.x + r.w))) + PAD - x,
+    h: Math.ceil(Math.max(...rects.map((r) => r.y + r.h))) + PAD - y,
+  };
 }
 
 /** Polyline με στρογγυλεμένες γωνίες. */
@@ -405,6 +551,7 @@ export function WorkflowDiagram({
   onNodeMenu,
   onConnect,
   rulesetHref,
+  handle,
 }: {
   graph: WorkflowGraph;
   selectedId: number | null;
@@ -419,6 +566,8 @@ export function WorkflowDiagram({
   onConnect?: (fromStepId: number, toStepId: number) => void;
   /** Link για κάθε ruleset ετικέτα (κλικ → σελίδα του ruleset). Χωρίς αυτό, κλικ = επιλογή του βήματος. */
   rulesetHref?: (rulesetId: number) => string;
+  /** Για την «Εξαγωγή PNG», που είναι στην κεφαλίδα της σελίδας. */
+  handle?: Ref<DiagramHandle>;
 }) {
   // Rulesets δίπλα στα βήματα: κρυμμένα εξ ορισμού, η επιλογή θυμάται στον browser.
   // Ο χώρος τους κρατιέται πάντα στη διάταξη (ELK), οπότε η εναλλαγή δεν μετακινεί βήματα ή βέλη.
@@ -489,6 +638,17 @@ export function WorkflowDiagram({
     for (const e of layout.edges) if (e.source === selectedId || e.target === selectedId) set.add(e.id);
     return set;
   }, [selectedId, layout]);
+
+  useImperativeHandle(
+    handle,
+    () => ({
+      toPng: async () => {
+        if (!layout || !stageRef.current) throw new Error('Το διάγραμμα δεν είναι έτοιμο.');
+        return diagramToPng(stageRef.current, contentBox(layout, showRulesets));
+      },
+    }),
+    [layout, showRulesets],
+  );
 
   if (error) return <ErrorState error={error} />;
   if (!layout)
@@ -578,12 +738,21 @@ export function WorkflowDiagram({
       <div ref={stageRef} className={`wf-stage${link ? ' linking' : ''}`} style={{ width: layout.width, height: layout.height, transform: `scale(${scale})` }}>
         <svg className="wf-edges" width={layout.width} height={layout.height} aria-hidden="true">
           <defs>
-            <marker id="wf-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto">
-              <path d="M2,1.5 L9,5 L2,8.5" className="wf-arrowhead" />
-            </marker>
-            <marker id="wf-arrow-dim" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto">
-              <path d="M2,1.5 L9,5 L2,8.5" className="wf-arrowhead dim" />
-            </marker>
+            {['', ' dim', ' back', ' back dim'].map((c) => (
+              <marker
+                key={c}
+                id={`wf-arrow${c.replace(/ /g, '-')}`}
+                viewBox="0 0 10 10"
+                refX="9"
+                refY="5"
+                markerWidth="10"
+                markerHeight="10"
+                markerUnits="userSpaceOnUse"
+                orient="auto"
+              >
+                <path d="M2,1.5 L9,5 L2,8.5" className={`wf-arrowhead${c}`} />
+              </marker>
+            ))}
           </defs>
           {layout.edges.map((e) => {
             const dim = connected !== null && !connected.has(e.id);
@@ -591,8 +760,8 @@ export function WorkflowDiagram({
               <path
                 key={e.id}
                 d={roundedPath(e.points)}
-                className={`wf-edge${dim ? ' dim' : ''}`}
-                markerEnd={`url(#${dim ? 'wf-arrow-dim' : 'wf-arrow'})`}
+                className={`wf-edge${e.back ? ' back' : ''}${dim ? ' dim' : ''}`}
+                markerEnd={`url(#wf-arrow${e.back ? '-back' : ''}${dim ? '-dim' : ''})`}
               />
             );
           })}
@@ -608,13 +777,25 @@ export function WorkflowDiagram({
         {layout.edges.map(
           (e) =>
             e.label && (
-              <span
+              <div
                 key={e.id}
                 className={`wf-edge-label${connected !== null && !connected.has(e.id) ? ' dim' : ''}`}
                 style={{ left: e.label.x, top: e.label.y, width: e.label.w, height: e.label.h }}
               >
-                {e.label.text}
-              </span>
+                {e.label.text && <span className="wf-edge-text">{e.label.text}</span>}
+                {e.label.rows.map((row, i) => (
+                  <div key={i} className="wf-roles">
+                    {row.map((role) => {
+                      const theme = getRoleTheme(role);
+                      return (
+                        <span key={role} className="wf-role" style={{ background: theme.bg, color: theme.text }} title={role}>
+                          {role}
+                        </span>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
             ),
         )}
 

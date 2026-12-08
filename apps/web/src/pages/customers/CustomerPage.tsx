@@ -18,6 +18,7 @@ import { safeHttpUrl } from '../../lib/url';
 import { NewRuleSheet } from '../rules/RuleSheets';
 import { RulesetSheet } from '../rulesets/RulesetSheet';
 import { WorkflowSheet } from '../workflows/WorkflowSheets';
+import { WorkflowImportSheet } from '../workflows/WorkflowImportSheet';
 import { RequestSheet, RequestStatusControl, RequestWorkflowSheet } from './RequestSheets';
 import { CustomerDescription } from './CustomerDescription';
 
@@ -119,7 +120,7 @@ function Hub({ number }: { number: string }) {
   const env = Number.isInteger(envParam) && envParam > 0 ? envParam : null;
   const [filter, setFilter] = useState('');
   const [historyPage, setHistoryPage] = useState(1);
-  const [sheet, setSheet] = useState<null | 'create' | 'edit' | 'git' | 'delete'>(null);
+  const [sheet, setSheet] = useState<null | 'create' | 'edit' | 'git' | 'delete' | 'import'>(null);
   // Αίτημα που επεξεργάζεται / στο οποίο προστίθεται workflow
   // αντιγραφη rule/ruleset κατευθειαν απο τη λιστα
   const [copying, setCopying] = useState<null | { kind: 'rule' | 'ruleset'; source: { id: number; name: string } }>(null);
@@ -418,6 +419,11 @@ function Hub({ number }: { number: string }) {
                   Διαγραφή
                 </Button>
               )}
+              {tab === 'workflows' && (
+                <Button variant="secondary" onClick={() => setSheet('import')}>
+                  Εισαγωγή από md
+                </Button>
+              )}
               {createFor[tab] && (
                 <Button onClick={() => setSheet('create')}>
                   <Icon name="plus" />
@@ -472,6 +478,7 @@ function Hub({ number }: { number: string }) {
       {sheet === 'create' && tab === 'workflows' && (
         <WorkflowSheet initialCustomers={[ref]} customerContext={c.customerNumber} onClose={() => setSheet(null)} />
       )}
+      {sheet === 'import' && <WorkflowImportSheet customer={ref} onClose={() => setSheet(null)} />}
       {sheet === 'create' && tab === 'rulesets' && (
         <RulesetSheet initialCustomers={[ref]} customerContext={c.customerNumber} onClose={() => setSheet(null)} />
       )}

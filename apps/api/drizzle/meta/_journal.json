@@ -169,6 +169,13 @@
       "when": 1796392712686,
       "tag": "0023_ruleset_status_split",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796649218786,
+      "tag": "0024_transition_roles",
+      "breakpoints": true
     }
   ]
 }

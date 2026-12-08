@@ -152,6 +152,9 @@ export const workflowTransitions = pgTable('workflow_transitions', {
   fromStepId: integer('from_step_id').notNull().references(() => workflowSteps.id, { onDelete: 'cascade' }),
   toStepId: integer('to_step_id').notNull().references(() => workflowSteps.id, { onDelete: 'cascade' }),
   label: text('label'),
+  // Ρόλοι του myClaim που μπορούν να δώσουν την επόμενη κατάσταση (ελεύθερο κείμενο, [] = δεν έχει οριστεί).
+  // ΔΕΝ έχουν σχέση με τους ρόλους χρηστών του portal (roleEnum).
+  roles: text('roles').array().notNull().default(sql`'{}'::text[]`),
 // δεν μπορεις να εχεις δυο φορες την ιδια μεταβαση απο Α σε Β
 }, (t) => [uniqueIndex('transition_unique').on(t.fromStepId, t.toStepId)]);
 
@@ -239,8 +242,9 @@ export type RuleBranch = (typeof RULE_BRANCHES)[number];
 export interface RuleAction {
   id: string; // σταθερό id από τον client — για diff ανά ενέργεια
   branch?: RuleBranch; // λείπει = 'pass'
-  typeName: string; // π.χ. «Call Up URL», «Send Email»
+  typeName?: string; // π.χ. «Call Up URL», «Send Email»· λείπει = μόνο περιγραφή (layout text)
   layout: ActionLayout;
+  description?: string; // τι κάνει η ενέργεια, με λόγια
   title?: string;
   method?: string; url?: string; headers?: string; request?: string; response?: string; // http
   content?: string; // code | text
