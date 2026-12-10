@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, errorMessage } from '../api/client';
 import type { CustomerOverview, Product } from '../api/types';
 import { Icon } from './ui';
+import { tr, useLang } from '../lib/i18n';
 
 /** «  spo   plus » -> «spo plus» (ίδιο με το API) */
 const normalize = (s: string) => s.trim().replace(/\s+/g, ' ');
@@ -18,6 +19,7 @@ const byName = (a: Product, b: Product) => a.name.localeCompare(b.name, undefine
  */
 export function ProductsPopover({ customerNumber, assigned, canEdit }: { customerNumber: string; assigned: Product[]; canEdit: boolean }) {
   const qc = useQueryClient();
+  const [lang] = useLang();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [active, setActive] = useState(0);
@@ -148,7 +150,7 @@ export function ProductsPopover({ customerNumber, assigned, canEdit }: { custome
   if (!canEdit && assigned.length === 0) return null;
 
   const optionId = (i: number) => `${listId}-${i}`;
-  const label = assigned.length ? `Προϊόντα (${assigned.length})` : 'Προϊόντα';
+  const label = tr(assigned.length ? `Προϊόντα (${assigned.length})` : 'Προϊόντα', lang);
 
   return (
     <div className="products" ref={rootRef}>

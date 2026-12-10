@@ -5,6 +5,7 @@ import { api } from '../../api/client';
 import type { WikiCategory, WikiSummary } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { Icon } from '../../components/ui';
+import { T, tr } from '../../lib/i18n';
 import { MOD_KEY } from '../../lib/customer';
 import { useTitle } from '../../lib/hooks';
 import { ArticleSheet } from './WikiSheets';
@@ -45,7 +46,7 @@ export default function WikiLayout() {
             <Icon name="search" size={14} />
             <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Φίλτρο" aria-label="Φίλτρο wiki" />
             {filter && (
-              <button type="button" className="search-clear" aria-label="Καθαρισμός" onClick={() => setFilter('')}>
+              <button type="button" className="search-clear" aria-label={tr('Καθαρισμός')} onClick={() => setFilter('')}>
                 <Icon name="close" size={12} />
               </button>
             )}
@@ -81,7 +82,7 @@ export default function WikiLayout() {
           <div className="wiki-sidebar-foot">
             <button type="button" className="link-btn" onClick={() => setCreating(true)}>
               <Icon name="plus" size={13} />
-              Άρθρο
+              <T>Άρθρο</T>
             </button>
           </div>
         )}

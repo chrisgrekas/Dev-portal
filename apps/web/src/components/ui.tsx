@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { ApiError, errorMessage } from '../api/client';
 import { useDebounced } from '../lib/hooks';
+import { tr, trNode, useLang } from '../lib/i18n';
 
 // ---------- Icons (SF Symbols-like, stroke) ----------
 const PATHS = {
@@ -83,17 +84,20 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 };
 
 export function Button({ variant = 'primary', size = 'md', busy, className = '', disabled, children, ...rest }: ButtonProps) {
+  const [lang] = useLang();
   return (
     <button type="button" className={`btn btn-${variant} btn-${size} ${className}`} disabled={disabled || busy} {...rest}>
       {busy && <span className="spinner spinner-sm" aria-hidden="true" />}
-      {children}
+      {trNode(children, lang)}
     </button>
   );
 }
 
 export function IconButton({ icon, label, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string }) {
+  const [lang] = useLang();
+  const text = tr(label, lang);
   return (
-    <button type="button" className="icon-btn" aria-label={label} title={label} {...rest}>
+    <button type="button" className="icon-btn" aria-label={text} title={text} {...rest}>
       <Icon name={icon} />
     </button>
   );
@@ -111,12 +115,13 @@ export function PageHeader({
   actions?: ReactNode;
   back?: { to: string; label: string };
 }) {
+  const [lang] = useLang();
   return (
     <header className="page-header">
       {back && (
         <Link to={back.to} className="back-link">
           <Icon name="back" size={18} />
-          {back.label}
+          {tr(back.label, lang)}
         </Link>
       )}
       <div className="page-header-row">
@@ -159,8 +164,9 @@ export function Segmented<T extends string>({
   onChange: (v: T) => void;
   label: string;
 }) {
+  const [lang] = useLang();
   return (
-    <div className="segmented" role="tablist" aria-label={label}>
+    <div className="segmented" role="tablist" aria-label={tr(label, lang)}>
       {options.map((o) => (
         <button
           key={o.value}
@@ -170,7 +176,7 @@ export function Segmented<T extends string>({
           className={o.value === value ? 'active' : ''}
           onClick={() => onChange(o.value)}
         >
-          {o.label}
+          {trNode(o.label, lang)}
         </button>
       ))}
     </div>
@@ -251,6 +257,7 @@ export function Pagination({ page, pageSize, total, onPage }: { page: number; pa
 export function SearchField({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
   const [draft, setDraft] = useState(value);
   const debounced = useDebounced(draft, 250);
+  const [lang] = useLang();
   const committed = useRef(value);
 
   useEffect(() => {
@@ -273,7 +280,7 @@ export function SearchField({ value, onChange, placeholder }: { value: string; o
       <Icon name="search" />
       <input type="search" value={draft} placeholder={placeholder} aria-label={placeholder} onChange={(e) => setDraft(e.target.value)} />
       {draft && (
-        <button type="button" className="search-clear" aria-label="Καθαρισμός" onClick={() => setDraft('')}>
+        <button type="button" className="search-clear" aria-label={tr('Καθαρισμός', lang)} onClick={() => setDraft('')}>
           <Icon name="close" size={12} />
         </button>
       )}

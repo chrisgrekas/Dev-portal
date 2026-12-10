@@ -6,6 +6,7 @@ import { CREATABLE_LAYOUTS, createPlaceholderRule, HTTP_METHODS, isIncomplete, L
 import { CodeEditor } from '../Code';
 import { Chip, SearchPicker } from '../Pickers';
 import { Badge, Icon, IconButton, Segmented } from '../ui';
+import { T } from '../../lib/i18n';
 
 export const useActionTypes = () =>
   useQuery({ queryKey: ['action-types'], queryFn: () => api<ActionType[]>('/action-types'), staleTime: 60_000 });
@@ -80,7 +81,7 @@ function ActionTypeCombobox({
     return (
       <button type="button" className="add-action" onClick={() => setOpen(true)}>
         <Icon name="plus" size={14} />
-        {label}
+        <T>{label}</T>
       </button>
     );
 
@@ -142,7 +143,7 @@ function ActionTypeCombobox({
           >
             <button type="button" className="action-type-create-label" onClick={() => void create()}>
               <Icon name="plus" size={13} />
-              Προσθήκη «{term}»
+              <T>Προσθήκη «</T>{term}»
             </button>
             <Segmented
               label="Layout νέου τύπου"
@@ -382,7 +383,7 @@ export function ActionsField({
         <ActionTypeCombobox onPick={(t) => onChange([...value, newAction(t)])} />
         <button type="button" className="add-action" onClick={() => onChange([...value, newDescriptionAction()])}>
           <Icon name="plus" size={14} />
-          Μόνο περιγραφή
+          <T>Μόνο περιγραφή</T>
         </button>
       </div>
     </div>

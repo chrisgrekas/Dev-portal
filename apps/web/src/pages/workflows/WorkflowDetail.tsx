@@ -7,6 +7,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { useCustomerContext } from '../../lib/customer';
 import { Chip } from '../../components/Pickers';
 import { Badge, Button, Empty, ErrorState, Icon, IconButton, Loading, PageHeader, Resource, Section, Segmented } from '../../components/ui';
+import { T, tr } from '../../lib/i18n';
 import { WorkflowDiagram, type DiagramHandle, type StepPosition } from '../../components/WorkflowDiagram';
 import { downloadBlob } from '../../lib/download';
 import { useIdParam, useTitle } from '../../lib/hooks';
@@ -306,7 +307,7 @@ function Transitions({ node, graph, onEdit }: { node: GraphNode; graph: Workflow
           </>
         );
         return onEdit ? (
-          <button key={e.id} type="button" className={className} title="Αλλαγή ρόλων" onClick={() => onEdit(e)}>
+          <button key={e.id} type="button" className={className} title={tr('Αλλαγή ρόλων')} onClick={() => onEdit(e)}>
             {content}
           </button>
         ) : (
@@ -489,7 +490,7 @@ function StepMenu({ at, items, onClose }: { at: { x: number; y: number }; items:
           }}
         >
           {it.icon ? <Icon name={it.icon} size={14} /> : <span className="context-menu-gap" />}
-          {it.label}
+          <T>{it.label}</T>
         </button>
       ))}
     </div>

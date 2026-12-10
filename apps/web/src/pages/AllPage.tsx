@@ -5,6 +5,7 @@ import { api } from '../api/client';
 import type { Page, RuleListItem, Ruleset, Workflow } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { Badge, Button, Empty, Icon, PageHeader, Pagination, Resource, SearchField, Segmented, Toolbar } from '../components/ui';
+import { T } from '../lib/i18n';
 import { count, timeAgo } from '../lib/format';
 import { useEnvironments, useListParams, useTitle } from '../lib/hooks';
 import { NewRuleSheet } from './rules/RuleSheets';
@@ -71,7 +72,7 @@ export default function AllPage() {
             title="Rules, rulesets και workflows που δεν ανήκουν σε κανέναν πελάτη"
           >
             {onlyOrphans && <Icon name="check" size={13} />}
-            Μόνο χωρίς πελάτη
+            <T>Μόνο χωρίς πελάτη</T>
           </button>
         )}
         {kind !== 'workflows' && (
@@ -83,7 +84,7 @@ export default function AllPage() {
             title="Rules και rulesets που έχουν διαγραφεί (αρχειοθετηθεί) — από τη σελίδα τους γίνεται επαναφορά"
           >
             {archived && <Icon name="check" size={13} />}
-            Διαγραμμένα
+            <T>Διαγραμμένα</T>
           </button>
         )}
         <SearchField value={search} onChange={(q) => lp.update({ q })} placeholder={`Αναζήτηση ${LABEL[kind].toLowerCase()}`} />

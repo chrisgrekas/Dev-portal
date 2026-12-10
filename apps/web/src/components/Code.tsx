@@ -1,6 +1,7 @@
 import { KeyboardEvent, ReactNode, useEffect, useMemo, useState } from 'react';
 import { diffLines } from 'diff';
 import { Icon } from './ui';
+import { T, tr } from '../lib/i18n';
 
 /** [copied, copy] — το copied γίνεται true για ~1.6s μετά από επιτυχή αντιγραφή. */
 export function useCopy(): [boolean, (text: string) => void] {
@@ -20,8 +21,8 @@ export function CopyIcon({ text, label }: { text: string; label: string }) {
     <button
       type="button"
       className={`copy-icon${done ? ' done' : ''}`}
-      aria-label={label}
-      title={done ? 'Αντιγράφηκε' : label}
+      aria-label={tr(label)}
+      title={tr(done ? 'Αντιγράφηκε' : label)}
       onClick={(e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -54,7 +55,7 @@ export function CopyButton({ text, label = 'Αντιγραφή' }: { text: strin
   return (
     <button type="button" className="btn btn-plain btn-sm" onClick={() => copy(text)}>
       <Icon name={done ? 'check' : 'copy'} size={14} />
-      {done ? 'Αντιγράφηκε' : label}
+      <T>{done ? 'Αντιγράφηκε' : label}</T>
     </button>
   );
 }

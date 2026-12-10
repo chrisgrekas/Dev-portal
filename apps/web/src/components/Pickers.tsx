@@ -4,13 +4,14 @@ import { api, errorMessage } from '../api/client';
 import type { Customer, CustomerRef, Page } from '../api/types';
 import { useDebounced, useEnvironments } from '../lib/hooks';
 import { Icon } from './ui';
+import { tr } from '../lib/i18n';
 
 export function Chip({ children, onRemove }: { children: ReactNode; onRemove?: () => void }) {
   return (
     <span className="chip">
       {children}
       {onRemove && (
-        <button type="button" onClick={onRemove} aria-label="Αφαίρεση">
+        <button type="button" onClick={onRemove} aria-label={tr('Αφαίρεση')}>
           <Icon name="close" size={11} />
         </button>
       )}

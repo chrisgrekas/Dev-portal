@@ -1,4 +1,5 @@
 import { MouseEvent, useMemo } from 'react';
+import { tr, useLang } from '../lib/i18n';
 import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { SAFE_URI } from '../lib/url';
@@ -50,17 +51,25 @@ const md = new Marked({
 
 /** Markdown → ασφαλές HTML (sanitized), με αντιγραφή σε code blocks. */
 export function Markdown({ source }: { source: string }) {
-  const html = useMemo(() => DOMPurify.sanitize(md.parse(source, { async: false }) as string, PURIFY), [source]);
+  const [lang] = useLang();
+  const html = useMemo(
+    () =>
+      DOMPurify.sanitize(md.parse(source, { async: false }) as string, PURIFY).replaceAll(
+        '<button type="button" class="code-copy">Αντιγραφή</button>',
+        `<button type="button" class="code-copy">${tr('Αντιγραφή', lang)}</button>`,
+      ),
+    [source, lang],
+  );
 
   const onClick = (e: MouseEvent<HTMLDivElement>) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.code-copy');
     const code = btn?.parentElement?.querySelector('code')?.textContent;
     if (!btn || code == null) return;
     void copyText(code).then(() => {
-      btn.textContent = 'Αντιγράφηκε';
+      btn.textContent = tr('Αντιγράφηκε', lang);
       btn.classList.add('done');
       setTimeout(() => {
-        btn.textContent = 'Αντιγραφή';
+        btn.textContent = tr('Αντιγραφή', lang);
         btn.classList.remove('done');
       }, 1600);
     });

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { tr } from '../../lib/i18n';
 import { Link } from 'react-router-dom';
 import type { RuleChainRef } from '../../api/types';
 import { useCustomerContext } from '../../lib/customer';
@@ -27,7 +28,7 @@ function Pills({ rules, incoming }: { rules: RuleChainRef[]; incoming?: boolean 
         );
       })}
       {hidden > 0 && (
-        <button type="button" className="chain-more" onClick={() => setExpanded(true)} aria-label={`Εμφάνιση ακόμα ${hidden}`}>
+        <button type="button" className="chain-more" onClick={() => setExpanded(true)} aria-label={tr(`Εμφάνιση ακόμα ${hidden}`)}>
           +{hidden}
         </button>
       )}

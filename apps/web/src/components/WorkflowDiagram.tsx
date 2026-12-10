@@ -3,6 +3,7 @@ import type { ElkExtendedEdge, ElkNode, ElkPort } from 'elkjs/lib/elk-api';
 import type { WorkflowGraph } from '../api/types';
 import { Link } from 'react-router-dom';
 import { ErrorState, Icon, IconButton, Loading } from './ui';
+import { T, tr } from '../lib/i18n';
 import { diagramToPng } from '../lib/diagram-png';
 import { finalStateColor, getRoleTheme } from '../lib/roles';
 
@@ -914,11 +915,11 @@ export function WorkflowDiagram({
             onClick={toggleRulesets}
           >
             <Icon name="eye" size={14} />
-            {showRulesets ? 'Απόκρυψη Rulesets' : 'Εμφάνιση Rulesets'}
+            <T>{showRulesets ? 'Απόκρυψη Rulesets' : 'Εμφάνιση Rulesets'}</T>
           </button>
         )}
         <IconButton icon="minus" label="Σμίκρυνση" disabled={scale <= MIN_ZOOM} onClick={() => step(-1)} />
-        <button type="button" className="wf-zoom-value" title="Προσαρμογή στο πλάτος" onClick={() => setZoom(null)}>
+        <button type="button" className="wf-zoom-value" title={tr('Προσαρμογή στο πλάτος')} onClick={() => setZoom(null)}>
           {Math.round(scale * 100)}%
         </button>
         <IconButton icon="plus" label="Μεγέθυνση" disabled={scale >= MAX_ZOOM} onClick={() => step(1)} />
@@ -933,7 +934,7 @@ export function WorkflowDiagram({
               onResetLayout();
             }}
           >
-            Αυτόματη διάταξη
+            <T>Αυτόματη διάταξη</T>
           </button>
         )}
       </div>

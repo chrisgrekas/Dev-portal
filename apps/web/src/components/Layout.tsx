@@ -5,6 +5,7 @@ import { ROLE_LABEL } from '../lib/format';
 import { MOD_KEY } from '../lib/customer';
 import { Spotlight } from './Spotlight';
 import { useThemePref } from '../lib/theme';
+import { tr, useLang } from '../lib/i18n';
 import { Icon, Segmented } from './ui';
 
 // Δύο κύρια σημεία: Πελάτες (αρχική) και Wiki. Το «Όλα» είναι διακριτικό, για ό,τι δεν έχει πελάτη.
@@ -34,6 +35,7 @@ export function Logo({ size = 22 }: { size?: number }) {
 function AccountMenu() {
   const { user, logout } = useAuth();
   const [theme, setTheme] = useThemePref();
+  const [lang, setLang] = useLang();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const location = useLocation();
@@ -60,7 +62,7 @@ function AccountMenu() {
   if (!user) return null;
   return (
     <div className="account" ref={ref}>
-      <button type="button" className="avatar" aria-haspopup="menu" aria-expanded={open} aria-label="Λογαριασμός" onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="avatar" aria-haspopup="menu" aria-expanded={open} aria-label={tr('Λογαριασμός', lang)} onClick={() => setOpen((o) => !o)}>
         {user.email.charAt(0).toUpperCase()}
       </button>
       {open && (
@@ -70,7 +72,7 @@ function AccountMenu() {
             <div className="menu-role">{ROLE_LABEL[user.role]}</div>
           </div>
           <div className="menu-theme">
-            <div className="menu-theme-label">Εμφάνιση</div>
+            <div className="menu-theme-label">{tr('Εμφάνιση', lang)}</div>
             <Segmented
               label="Θέμα"
               value={theme}
@@ -82,11 +84,23 @@ function AccountMenu() {
               ]}
             />
           </div>
+          <div className="menu-theme">
+            <div className="menu-theme-label">{tr('Γλώσσα', lang)}</div>
+            <Segmented
+              label="Γλώσσα"
+              value={lang}
+              onChange={setLang}
+              options={[
+                { value: 'el', label: 'Ελληνικά' },
+                { value: 'en', label: 'English' },
+              ]}
+            />
+          </div>
           <Link to="/settings" role="menuitem" className="menu-item">
-            Ρυθμίσεις
+            {tr('Ρυθμίσεις', lang)}
           </Link>
           <button type="button" role="menuitem" className="menu-item" onClick={logout}>
-            Αποσύνδεση
+            {tr('Αποσύνδεση', lang)}
           </button>
         </div>
       )}
@@ -99,6 +113,7 @@ export function Layout() {
   const [params] = useSearchParams();
   const c = params.get('c');
   const [spotlight, setSpotlight] = useState(false);
+  const [lang] = useLang();
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -130,9 +145,9 @@ export function Layout() {
             <span>Dev Portal</span>
           </Link>
           <div className="nav-search">
-            <button type="button" className="spotlight-trigger" onClick={() => setSpotlight(true)} aria-label="Αναζήτηση">
+            <button type="button" className="spotlight-trigger" onClick={() => setSpotlight(true)} aria-label={tr('Αναζήτηση', lang)}>
               <Icon name="search" size={15} />
-              <span className="spotlight-trigger-text">Αναζήτηση</span>
+              <span className="spotlight-trigger-text">{tr('Αναζήτηση', lang)}</span>
               <kbd className="kbd">{MOD_KEY} K</kbd>
             </button>
           </div>
@@ -141,7 +156,7 @@ export function Layout() {
               const active = l.match(pathname, c);
               return (
                 <Link key={l.to} to={l.to} className={`nav-link${active ? ' active' : ''}`} aria-current={active ? 'page' : undefined}>
-                  {l.label}
+                  {tr(l.label, lang)}
                 </Link>
               );
             })}
@@ -150,7 +165,7 @@ export function Layout() {
               className={`nav-link nav-link-subtle${isAll(pathname, c) ? ' active' : ''}`}
               title="Rules, rulesets και workflows χωρίς πελάτη"
             >
-              Όλα
+              {tr('Όλα', lang)}
             </Link>
           </nav>
           <AccountMenu />

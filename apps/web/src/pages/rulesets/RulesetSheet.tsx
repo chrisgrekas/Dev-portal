@@ -7,6 +7,7 @@ import { CUSTOMER_TYPE_LABEL, CUSTOMER_TYPES } from '../../lib/format';
 import { Chip, CustomersField, SearchPicker } from '../../components/Pickers';
 import { Sheet } from '../../components/Sheet';
 import { Field, Icon, IconButton } from '../../components/ui';
+import { T } from '../../lib/i18n';
 
 type RuleRef = Pick<RulesetRuleRef, 'id' | 'name'>;
 
@@ -169,7 +170,7 @@ function StatusesField({
             <span>{workflow.name}</span>
             <span className="step-chooser-actions">
               <button type="button" className="link-btn" onClick={() => setWorkflow(null)}>
-                Άλλο workflow
+                <T>Άλλο workflow</T>
               </button>
               <button
                 type="button"
@@ -179,7 +180,7 @@ function StatusesField({
                   setByWorkflow(false);
                 }}
               >
-                Τέλος
+                <T>Τέλος</T>
               </button>
             </span>
           </div>
@@ -230,7 +231,7 @@ function StatusesField({
                 disabled={!newStep.trim() || addStep.isPending}
                 onClick={() => addStep.mutate(newStep.trim())}
               >
-                Προσθήκη βήματος
+                <T>Προσθήκη βήματος</T>
               </button>
             </div>
           )}
@@ -249,7 +250,7 @@ function StatusesField({
             placeholder="Επίλεξε ή δημιούργησε workflow…"
           />
           <button type="button" className="link-btn" onClick={() => setByWorkflow(false)}>
-            ← Αναζήτηση status
+            <T>← Αναζήτηση status</T>
           </button>
         </>
       ) : (
@@ -265,7 +266,7 @@ function StatusesField({
             placeholder={customerIds.length ? 'Προσθήκη status του πελάτη…' : 'Προσθήκη status…'}
           />
           <button type="button" className="link-btn" onClick={() => setByWorkflow(true)}>
-            Ανά workflow / νέο workflow ή βήμα…
+            <T>Ανά workflow / νέο workflow ή βήμα…</T>
           </button>
         </>
       )}

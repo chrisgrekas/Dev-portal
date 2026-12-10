@@ -8,6 +8,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { CopyIcon, useCopy } from '../../components/Code';
 import { CustomerSheet, DeleteCustomerSheet } from '../../components/CustomerSheet';
 import { Badge, Button, Empty, ErrorState, Icon, IconButton, Loading, Pagination, Resource, SearchField, Segmented } from '../../components/ui';
+import { T, tr } from '../../lib/i18n';
 import { CopySheet } from '../../components/CopySheet';
 import { ProductsPopover } from '../../components/ProductsPopover';
 import { count, CUSTOMER_TYPE_LABEL, dayKey, formatDateTime, formatDay, formatTime, timeAgo } from '../../lib/format';
@@ -43,7 +44,7 @@ export default function CustomerPage() {
       <div className="hub">
         <Link to="/" className="back-link">
           <Icon name="back" size={18} />
-          Πελάτες
+          <T>Πελάτες</T>
         </Link>
         <Empty title="Ο αριθμός πελάτη έχει ακριβώς 7 ψηφία" />
       </div>
@@ -57,7 +58,7 @@ const match = (q: string, ...values: (string | null | undefined)[]) =>
 function NumberBadge({ value }: { value: string }) {
   const [done, copy] = useCopy();
   return (
-    <button type="button" className={`number-badge mono${done ? ' done' : ''}`} onClick={() => copy(value)} title="Αντιγραφή αριθμού">
+    <button type="button" className={`number-badge mono${done ? ' done' : ''}`} onClick={() => copy(value)} title={tr('Αντιγραφή αριθμού')}>
       {value}
       <Icon name={done ? 'check' : 'copy'} size={12} />
     </button>
@@ -181,7 +182,7 @@ function Hub({ number }: { number: string }) {
       <div className="hub">
         <Link to="/" className="back-link">
           <Icon name="back" size={18} />
-          Πελάτες
+          <T>Πελάτες</T>
         </Link>
         <h1 className="hub-title mono">{number}</h1>
         <ErrorState error={query.error} onRetry={() => query.refetch()} />
@@ -360,7 +361,7 @@ function Hub({ number }: { number: string }) {
                       canEdit && (
                         <button type="button" className="link-btn" onClick={() => setRequestSheet({ kind: 'workflow', request: r })}>
                           <Icon name="plus" size={13} />
-                          Workflow για το αίτημα
+                          <T>Workflow για το αίτημα</T>
                         </button>
                       )
                     )}
@@ -382,7 +383,7 @@ function Hub({ number }: { number: string }) {
     <div className="hub">
       <Link to="/" className="back-link">
         <Icon name="back" size={18} />
-        Πελάτες
+        <T>Πελάτες</T>
       </Link>
 
       <header className="hub-header">
@@ -398,7 +399,7 @@ function Hub({ number }: { number: string }) {
               canEdit && (
                 <button type="button" className="link-btn add-git" onClick={() => setSheet('git')}>
                   <Icon name="plus" size={13} />
-                  Προσθήκη Git URL
+                  <T>Προσθήκη Git URL</T>
                 </button>
               )
             )}
