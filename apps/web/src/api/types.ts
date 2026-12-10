@@ -54,6 +54,8 @@ export interface RuleListItem {
   source: Source;
   updatedAt: string;
   currentVersion: number | null;
+  /** αρχειοθετημένο («διαγραμμένο») */
+  archivedAt: string | null;
 }
 
 // ---------- Action Cards ----------
@@ -112,6 +114,8 @@ export interface Rule {
   source: Source;
   createdAt: string;
   updatedAt: string;
+  /** αρχειοθετημένο («διαγραμμένο»): κρύβεται παντού, επανέρχεται */
+  archivedAt: string | null;
   customers: Customer[];
   environments: Environment[];
   rulesets: { id: number; name: string }[];
@@ -147,6 +151,8 @@ export interface Ruleset {
   /** «Apply the set of rules only if the order has a valid status» */
   applyOnlyOnValidStatus: boolean;
   myclaimId: string | null;
+  /** αρχειοθετημένο («διαγραμμένο»): κρύβεται παντού, επανέρχεται */
+  archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -837,6 +837,19 @@ describe('Dev Portal API', () => {
       expect(after.currentVersion.actions.map((a: any) => [a.title, a.description])).toEqual([['Token', undefined], ['Get data', 'Δική μου περιγραφή'], [undefined, undefined]]);
     });
 
+    it('an archived rule that comes again from myClaim is restored', async () => {
+      await run(file([rule(970)]), '970');
+      const r = await byMyclaimId('970');
+      await request(server()).post(`/api/v1/rules/${r.id}/archive`).set(auth()).send({ reason: 'x' }).expect(201);
+      const p = await preview(file([rule(970)])).expect(200);
+      expect(p.body.items[0]).toMatchObject({ status: 'changed', ruleId: r.id });
+      expect(p.body.items[0].changes).toEqual([expect.stringContaining('Επαναφορά')]);
+      await run(file([rule(970)]), '970');
+      expect((await byMyclaimId('970')).archivedAt).toBeNull();
+      const log = await request(server()).get(`/api/v1/changelog?entityType=Rule&entityId=${r.id}`).set(auth()).expect(200);
+      expect(log.body.items[0].action).toBe('restore');
+    });
+
     it('409 when the data changed since the preview, and nothing is written', async () => {
       const buf = file([rule(903)]);
       const { token } = (await preview(buf).expect(200)).body;
@@ -980,13 +993,14 @@ describe('Dev Portal API', () => {
     describe('workflows', () => {
       const wnum = '7300003';
       let wcust: number;
-      // Καταχωρημένο (έτοιμο status, έρχεται μόνο μέσα από τις μεταβάσεις) -> Τιμολόγια -> Αρχική
+      // Καταχωρημένο (κοινό status του myClaim, χωρίς ιδιοκτήτη) -> Τιμολόγια -> Αρχική
       const link = (workflow_id: number, status_id: number, name: string, roles: string[], over = {}) =>
         ({ transition_id: null, workflow_id, status_id, name, roles, actionButton: false, actionButtonText: null, ...over });
       const details = [
         { id: 555, name: 'Τιμολόγια', parents: [link(5521, 1, 'Καταχωρημένο', ['INSURANCE']), link(5521, 555, 'Τιμολόγια', ['EXPERT'])],
           children: [link(5521, 556, 'Αρχική', ['EXPERT', 'FLEET'], { actionButton: true, actionButtonText: 'Στείλε' }), link(5521, 555, 'Τιμολόγια', ['EXPERT'])] },
         { id: 556, name: 'Αρχική', parents: [link(5521, 555, 'Τιμολόγια', ['EXPERT', 'FLEET']), link(100, 1, 'Καταχωρημένο', ['REPAIRER'])], children: [] },
+        { id: 1, name: 'Καταχωρημένο', owner_id: null, parents: [], children: [link(5521, 555, 'Τιμολόγια', ['INSURANCE']), link(100, 556, 'Αρχική', ['REPAIRER'])] },
       ];
       const wfile = (over = {}) => file([], { customerNumber: wnum, statusDetails: details, workflows: [{ id: 5521, name: 'Deeplink' }], ...over });
       const send = (path: string, buf: Buffer, fields: Record<string, string>) => {
@@ -1030,10 +1044,11 @@ describe('Dev Portal API', () => {
         expect((await send('/preview', wfile(), {}).expect(200)).body.workflows.map((w: any) => w.status)).toEqual(['same', 'same']);
       });
 
-      it('ignores workflows of other customers that come through shared statuses', async () => {
-        const shared = { id: 1, name: 'Καταχωρημένο', parents: [], children: [link(5521, 555, 'Τιμολόγια', ['INSURANCE']), link(9999, 4242, 'Ξένο status', ['EXPERT'])] };
-        const p = await send('/preview', wfile({ statusDetails: [...details, shared] }), {}).expect(200);
-        expect(p.body.workflows.map((w: any) => w.myclaimId)).toEqual(['5521', '100']);
+      it('ignores workflows and statuses of other customers that come through shared statuses', async () => {
+        const shared = { id: 1, name: 'Καταχωρημένο', owner_id: null, parents: [link(100, 4243, 'Ξένο 2', ['EXPERT'])],
+          children: [link(5521, 555, 'Τιμολόγια', ['INSURANCE']), link(9999, 4242, 'Ξένο status', ['EXPERT']), link(100, 4242, 'Ξένο status', ['EXPERT'])] };
+        const p = await send('/preview', wfile({ statusDetails: [...details.slice(0, 2), shared] }), {}).expect(200);
+        expect(p.body.workflows.map((w: any) => [w.myclaimId, w.statusCount, w.transitionCount])).toEqual([['5521', 3, 3], ['100', 2, 1]]);
       });
 
       it('updates an existing workflow of the customer: matches by name, keeps what exists only in the portal', async () => {
@@ -1071,6 +1086,22 @@ describe('Dev Portal API', () => {
         await wrun(buf, { selectedRulesets: '960' });
         const row = (await db.execute(sql`select step_id from ruleset_steps rs join rulesets r on r.id = rs.ruleset_id where r.myclaim_id = '960'`)).rows;
         expect(row.map((x: any) => x.step_id)).toContain(invoices);
+      });
+
+      it('INCLUDE / EXCLUDE: links only the steps of the workflows where the ruleset runs in myClaim', async () => {
+        const rs = (id: number, ignoreWorkflows: string, workflow_ids: number[]) =>
+          ({ id, rules: [], statuses: [556], events: [], name: `RS ${ignoreWorkflows}`, active: true, ignoreWorkflows, workflow_ids });
+        const linked = async (id: string) => (await db.execute(sql`select w.myclaim_id from ruleset_steps rs join rulesets r on r.id = rs.ruleset_id
+          join workflow_steps s on s.id = rs.step_id join workflows w on w.id = s.workflow_id where r.myclaim_id = ${id} order by w.myclaim_id`)).rows.map((r: any) => r.myclaim_id);
+        const buf = wfile({ rulesets: [rs(961, 'INCLUDE', [100]), rs(962, 'EXCLUDE', [100]), rs(963, 'INCLUDE', [7777])] });
+        const p = await send('/preview', buf, {}).expect(200);
+        expect(p.body.rulesets[0].notes).toContain('Τρέχει μόνο στα workflows: myClaim workflow 100');
+        expect(p.body.rulesets[2].notes.join()).toContain('Δεν έχουν εισαχθεί στο portal: myClaim workflow 7777');
+        await wrun(buf, { selectedRulesets: '961,962,963' });
+        // η «Αρχική» (556) είναι και στο 5521, και στο 100, και στο 7000
+        expect(await linked('961')).toEqual(['100']);
+        expect(await linked('962')).toEqual(['5521', '7000']);
+        expect(await linked('963')).toEqual([]);
       });
 
       it('rejects a target that is not a free workflow of the customer', async () => {
@@ -1534,6 +1565,62 @@ describe('Dev Portal API', () => {
     });
   });
 
+  describe('archive ("delete") rules and rulesets', () => {
+    const server = () => app.getHttpServer();
+    const post = (url: string, body: object, code = 201) => request(server()).post(`/api/v1${url}`).set(auth()).send(body).expect(code);
+    const get = async (url: string) => (await request(server()).get(`/api/v1${url}`).set(auth()).expect(200)).body;
+
+    it('hides an archived rule everywhere, keeps versions and links, and restores it as it was', async () => {
+      const c = (await post('/customers', { name: 'Αρχείο', customerNumber: '7500001', type: 'insurance' })).body;
+      const wf = (await post('/workflows', { name: 'ΑΡ wf', trigger: 'πάντα', customerIds: [c.id] })).body;
+      const step = (await post(`/workflows/${wf.id}/steps`, { name: 'ΑΡ βήμα', order: 0 })).body;
+      const r2 = (await post('/rules', { name: 'ARX_target', code: 'x', customerIds: [c.id] })).body;
+      const r1 = (await post('/rules', { name: 'ARX_caller', customerIds: [c.id], actions: [{ id: 'a1', typeName: 'Apply Rule', layout: 'rule_ref', targetRuleId: r2.id }] })).body;
+      const rs = (await post('/rulesets', { name: 'ARX_set', customerIds: [c.id], stepIds: [step.id], ruleIds: [r2.id, r1.id] })).body;
+      const art = (await post('/wiki/articles', { title: 'ARX άρθρο', category: 'guide', body: 'x', ruleIds: [r2.id] })).body;
+
+      await post(`/rules/${r2.id}/archive`, {}, 400);
+      expect((await post(`/rules/${r2.id}/archive`, { reason: 'δεν χρησιμοποιείται' }, 201)).body.archivedAt).not.toBeNull();
+      await post(`/rules/${r2.id}/archive`, { reason: 'ξανά' }, 409);
+
+      const ids = (l: any[]) => l.map((x) => x.id);
+      expect(ids((await get(`/rules?customerId=${c.id}&pageSize=100`)).items)).toEqual([r1.id]);
+      expect(ids((await get('/rules?archived=true&pageSize=100')).items)).toContain(r2.id);
+      expect(ids((await get('/customers/7500001')).rules)).toEqual([r1.id]);
+      expect(ids((await get(`/rulesets/${rs.id}`)).rules)).toEqual([r1.id]);
+      const node = (await get(`/workflows/${wf.id}/graph`)).nodes.find((n: any) => n.id === step.id);
+      expect(ids(node.rulesets[0].rules)).toEqual([r1.id]);
+      expect((await get('/search?q=ARX_target')).rules).toEqual([]);
+      expect((await get(`/wiki/articles/${art.id}`)).rules).toEqual([]);
+      // η σελίδα του μένει, με τις εκδόσεις του
+      expect((await get(`/rules/${r2.id}`)).currentVersion.version).toBe(1);
+
+      // αποθήκευση ruleset / άρθρου χωρίς το αρχειοθετημένο: η θέση του μένει για την επαναφορά
+      await request(server()).patch(`/api/v1/rulesets/${rs.id}`).set(auth()).send({ ruleIds: [r1.id], reason: 'x' }).expect(200);
+      await request(server()).patch(`/api/v1/wiki/articles/${art.id}`).set(auth()).send({ ruleIds: [], reason: 'x' }).expect(200);
+
+      await post(`/rules/${r1.id}/restore`, { reason: 'x' }, 409);
+      await post(`/rules/${r2.id}/restore`, { reason: 'χρειάζεται τελικά' }, 201);
+      expect(ids((await get(`/rules?customerId=${c.id}&pageSize=100`)).items)).toEqual([r1.id, r2.id]); // κατά όνομα
+      expect(ids((await get(`/rulesets/${rs.id}`)).rules)).toEqual([r1.id, r2.id]);
+      expect(ids((await get(`/wiki/articles/${art.id}`)).rules)).toEqual([r2.id]);
+      const log = await get(`/changelog?entityType=Rule&entityId=${r2.id}`);
+      expect(log.items.map((e: any) => [e.action, e.reason])).toEqual([['restore', 'χρειάζεται τελικά'], ['archive', 'δεν χρησιμοποιείται'], ['create', 'Αρχική καταχώρηση']]);
+
+      // ruleset: κρύβεται από πελάτη, workflow, λίστες και από τη σελίδα του rule
+      await post(`/rulesets/${rs.id}/archive`, { reason: 'παλιό' }, 201);
+      expect((await get('/customers/7500001')).rulesets).toEqual([]);
+      expect((await get(`/workflows/${wf.id}/graph`)).nodes.find((n: any) => n.id === step.id).rulesets).toEqual([]);
+      expect(ids((await get('/rulesets?pageSize=100')).items)).not.toContain(rs.id);
+      expect(ids((await get('/rulesets?archived=true&pageSize=100')).items)).toContain(rs.id);
+      expect((await get(`/rules/${r1.id}`)).rulesets).toEqual([]);
+      expect((await get('/search?q=ARX_set')).rulesets).toEqual([]);
+      await post(`/rulesets/${rs.id}/restore`, { reason: 'x' }, 201);
+      expect(ids((await get('/customers/7500001')).rulesets)).toEqual([rs.id]);
+      expect((await get(`/rulesets/${rs.id}`)).steps.map((s: any) => s.id)).toEqual([step.id]);
+    });
+  });
+
   describe('lists of items without customer ("Όλα")', () => {
     const server = () => app.getHttpServer();
 
@@ -1737,6 +1824,7 @@ describe('Dev Portal API', () => {
         ['patch', '/api/v1/workflows/1/steps/1'], ['post', '/api/v1/workflows/1/transitions'],
         ['put', '/api/v1/workflows/1/layout'], ['delete', '/api/v1/workflows/1/layout'],
         ['delete', '/api/v1/workflows/1/steps/1'], ['delete', '/api/v1/workflows/1'],
+        ['post', '/api/v1/rules/1/archive'], ['post', '/api/v1/rules/1/restore'], ['post', '/api/v1/rulesets/1/archive'], ['post', '/api/v1/rulesets/1/restore'],
         ['post', '/api/v1/snippets'], ['patch', '/api/v1/snippets/1'],
         ['post', '/api/v1/wiki/articles'], ['patch', '/api/v1/wiki/articles/1'], ['delete', '/api/v1/wiki/articles/1'],
         ['post', '/api/v1/action-types'],

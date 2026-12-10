@@ -3,7 +3,7 @@
 import { Controller, Get, Injectable, Module, Query } from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
-import { and, desc, eq, exists, inArray, like, or, sql } from 'drizzle-orm';
+import { and, desc, eq, exists, inArray, isNull, like, or, sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { InjectDb } from '../db/db.module';
 import type { DB } from '../db/client';
@@ -56,15 +56,15 @@ export class SearchService {
         .orderBy(desc(has(wikiArticles.title)), wikiArticles.title).limit(LIMIT),
       this.db.select({ id: rulesets.id, name: rulesets.name }).from(rulesets)
         // και απο το status στο οποιο τρεχει
-        .where(or(
+        .where(and(isNull(rulesets.archivedAt), or(
           has(rulesets.name), has(rulesets.description), has(rulesets.trigger),
           exists(this.db.select({ one: sql`1` }).from(rulesetSteps).innerJoin(workflowSteps, eq(workflowSteps.id, rulesetSteps.stepId))
             .where(and(eq(rulesetSteps.rulesetId, rulesets.id), has(workflowSteps.name)))),
-        ))
+        )))
         .orderBy(desc(has(rulesets.name)), rulesets.name, rulesets.id).limit(LIMIT),
       // οχι μεσα στον κωδικα / requests: θα εβγαζε πολλα ασχετα
       this.db.select({ id: rules.id, name: rules.name }).from(rules)
-        .where(or(has(rules.name), has(rules.description), has(rules.myclaimId)))
+        .where(and(isNull(rules.archivedAt), or(has(rules.name), has(rules.description), has(rules.myclaimId))))
         .orderBy(desc(has(rules.name)), rules.name, rules.id).limit(LIMIT),
     ]);
 
@@ -72,7 +72,7 @@ export class SearchService {
     const [links, owners] = ruleIds.length
       ? await Promise.all([
           this.db.select({ ruleId: rulesetRules.ruleId, id: rulesets.id, name: rulesets.name }).from(rulesetRules)
-            .innerJoin(rulesets, eq(rulesets.id, rulesetRules.rulesetId)).where(inArray(rulesetRules.ruleId, ruleIds)),
+            .innerJoin(rulesets, eq(rulesets.id, rulesetRules.rulesetId)).where(and(inArray(rulesetRules.ruleId, ruleIds), isNull(rulesets.archivedAt))),
           this.db.select({ ruleId: ruleCustomers.ruleId, customerNumber: customers.customerNumber, name: customers.name }).from(ruleCustomers)
             .innerJoin(customers, eq(customers.id, ruleCustomers.customerId)).where(inArray(ruleCustomers.ruleId, ruleIds)),
         ])

@@ -6,7 +6,7 @@ import { BadRequestException, Body, ConflictException, Controller, Delete, Get, 
 import { ApiCookieAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsIn, IsInt, IsISO8601, IsNotEmpty, IsOptional, IsString, IsUrl, Matches, Max, Min, ValidateIf, MaxLength } from 'class-validator';
-import { and, desc, eq, exists, getTableColumns, ilike, inArray, notInArray, or, sql, SQL } from 'drizzle-orm';
+import { and, desc, eq, exists, getTableColumns, ilike, inArray, isNull, notInArray, or, sql, SQL } from 'drizzle-orm';
 import { InjectDb } from '../db/db.module';
 import type { DB } from '../db/client';
 import {
@@ -170,11 +170,12 @@ export class CustomersController {
       })
       .from(rules)
       .innerJoin(ruleCustomers, and(eq(ruleCustomers.ruleId, rules.id), eq(ruleCustomers.customerId, cid)))
-      .where(
+      .where(and(
+        isNull(rules.archivedAt),
         environmentId
           ? exists(this.db.select().from(ruleEnvironments).where(and(eq(ruleEnvironments.ruleId, rules.id), eq(ruleEnvironments.environmentId, environmentId))))
           : undefined,
-      )
+      ))
       .orderBy(rules.name);
 
     // Rulesets: όσα τρέχουν σε βήματα των workflows του πελάτη + όσα ανήκουν απευθείας στον πελάτη
@@ -189,7 +190,7 @@ export class CustomersController {
           stepId: workflowSteps.id, stepName: workflowSteps.name, workflowId: workflows.id, workflowName: workflows.name,
         })
         .from(rulesetSteps)
-        .innerJoin(rulesets, eq(rulesets.id, rulesetSteps.rulesetId))
+        .innerJoin(rulesets, and(eq(rulesets.id, rulesetSteps.rulesetId), isNull(rulesets.archivedAt)))
         .innerJoin(workflowSteps, eq(workflowSteps.id, rulesetSteps.stepId))
         .innerJoin(workflows, eq(workflows.id, workflowSteps.workflowId))
         .where(inArray(workflows.id, wfIds))
@@ -197,7 +198,8 @@ export class CustomersController {
       : [];
     // 3β. rulesets που ειναι κατευθειαν στον πελατη
     const directRows = await this.db.select(rsColumns).from(rulesets)
-      .innerJoin(rulesetCustomers, and(eq(rulesetCustomers.rulesetId, rulesets.id), eq(rulesetCustomers.customerId, cid)));
+      .innerJoin(rulesetCustomers, and(eq(rulesetCustomers.rulesetId, rulesets.id), eq(rulesetCustomers.customerId, cid)))
+      .where(isNull(rulesets.archivedAt));
 
     type CustomerRuleset = {
       id: number; name: string; description: string | null; trigger: string | null; updatedAt: Date;

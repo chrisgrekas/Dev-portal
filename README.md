@@ -202,6 +202,7 @@ npm run web
 - `GET /rules?search=&customerId=&environmentId=&page=&pageSize=`
 - `GET /rules/:id` -> με την τρέχουσα έκδοση κώδικα, πελάτες, περιβάλλοντα, rulesets
 - `POST /rules/:id/versions` -> **νέα έκδοση (η κύρια ενέργεια)**: `code`, `triggerCondition`, `actions[]`, `reason`
+- `POST /rules/:id/archive` · `POST /rulesets/:id/archive` (`reason`) -> «διαγραφή» = αρχειοθέτηση: κρύβεται από λίστες, αναζήτηση, πελάτες, rulesets και workflows· εκδόσεις, συνδέσεις και ιστορικό μένουν · `POST …/restore` (`reason`) -> επαναφορά όπως ήταν · `?archived=true` στις λίστες -> μόνο τα αρχειοθετημένα · η εισαγωγή myClaim επαναφέρει ό,τι ξαναέρχεται
 - `POST /rules/myclaim-import/preview` (multipart: `file`, `customerNumber`) -> τι θα άλλαζε · `POST /rules/myclaim-import` (+ `token`, `selected` / `selectedRulesets` / `selectedWorkflows` = myClaim ids με κόμμα, `workflowTargets` = `5521:12,100:new`, `reason`) -> `{ created, updated }`· `409` αν άλλαξε κάτι μετά την προεπισκόπηση
 - `GET /action-types?search=`, `POST /action-types` (`{ name, layout }`, editors/admins)
 - `GET /rules/:id/versions`, `GET /rules/:id/versions/:n`

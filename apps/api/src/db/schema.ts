@@ -190,6 +190,8 @@ export const rulesets = pgTable('rulesets', {
   applyOnlyOnValidStatus: boolean('apply_only_on_valid_status').notNull().default(false),
   myclaimId: text('myclaim_id').unique(), // ταίριασμα στην εισαγωγή από myClaim
   extra: jsonb('extra'), // extra.myclaim: ό,τι δεν έχει δικό του πεδίο (π.χ. ids των statuses)
+  // αρχειοθετημένο = «σβησμένο»: κρύβεται παντού, αλλά μένει με τις συνδέσεις του και επανέρχεται
+  archivedAt: timestamp('archived_at', { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -214,6 +216,8 @@ export const rules = pgTable('rules', {
   myclaimId: text('myclaim_id').unique(), // για μελλοντικό sync με myClaim
   source: sourceEnum('source').notNull().default('manual'),
   extra: jsonb('extra'),
+  // αρχειοθετημένο = «σβησμένο»: οι εκδόσεις δεν σβήνονται ποτέ, οπότε το rule κρύβεται και επανέρχεται
+  archivedAt: timestamp('archived_at', { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });

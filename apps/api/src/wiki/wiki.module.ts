@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { ApiCookieAuth, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { ArrayUnique, IsArray, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
-import { and, asc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, eq, ilike, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { InjectDb } from '../db/db.module';
 import type { DB } from '../db/client';
 import { rules, wikiArticleRules, wikiArticles } from '../db/schema';
@@ -89,7 +89,7 @@ export class WikiService {
     // τα rules που αφορουν το αρθρο, με την σειρα που τα εβαλε ο χρηστης
     const relatedRules = await this.db.select({ id: rules.id, name: rules.name, description: rules.description })
       .from(wikiArticleRules).innerJoin(rules, eq(rules.id, wikiArticleRules.ruleId))
-      .where(eq(wikiArticleRules.articleId, id)).orderBy(asc(wikiArticleRules.order));
+      .where(and(eq(wikiArticleRules.articleId, id), isNull(rules.archivedAt))).orderBy(asc(wikiArticleRules.order));
     return { ...a, rules: relatedRules };
   }
 
@@ -101,10 +101,15 @@ export class WikiService {
   }
 
   // ιδιο με το setRules στα rulesets, σβηνει ολα και τα ξαναβαζει με την νεα σειρα
-  private async setRules(tx: Pick<DB, 'insert' | 'delete'>, id: number, ruleIds?: number[]) {
+  // τα αρχειοθετημένα rules δεν τα βλέπει η φόρμα: μένουν στο τέλος για να γυρίσουν με την επαναφορά
+  private async setRules(tx: Pick<DB, 'insert' | 'delete' | 'select'>, id: number, ruleIds?: number[]) {
     if (ruleIds === undefined) return;
+    const archived = (await tx.select({ id: wikiArticleRules.ruleId }).from(wikiArticleRules).innerJoin(rules, eq(rules.id, wikiArticleRules.ruleId))
+      .where(and(eq(wikiArticleRules.articleId, id), isNotNull(rules.archivedAt))).orderBy(asc(wikiArticleRules.order)))
+      .map((r) => r.id).filter((r) => !ruleIds.includes(r));
     await tx.delete(wikiArticleRules).where(eq(wikiArticleRules.articleId, id));
-    if (ruleIds.length) await tx.insert(wikiArticleRules).values(ruleIds.map((ruleId, order) => ({ articleId: id, ruleId, order })));
+    const all = [...ruleIds, ...archived];
+    if (all.length) await tx.insert(wikiArticleRules).values(all.map((ruleId, order) => ({ articleId: id, ruleId, order })));
   }
 
   async createArticle(dto: CreateArticleDto, author: string) {

@@ -12,7 +12,8 @@ type Extra = Record<string, unknown>;
 export interface RulesetPlanItem {
   ruleset: MappedRuleset;
   status: 'new' | 'changed' | 'same' | 'error';
-  existing: { id: number } | null;
+  /** archived: ήταν αρχειοθετημένο και η εισαγωγή το επαναφέρει */
+  existing: { id: number; archived: boolean } | null;
   /** myClaim ids νέων rules του αρχείου που πρέπει να περάσουν μαζί */
   needs: string[];
   trigger: string | null;
@@ -32,18 +33,26 @@ const SETTING_LABEL = {
 } as const;
 const show = (v: string | boolean | null) => (v === null ? '—' : v === true ? 'Ναι' : v === false ? 'Όχι' : v);
 
+/** Τρέχει το ruleset στο workflow αυτού του βήματος; INCLUDE / EXCLUDE με το myClaim id του workflow. */
+const inScope = (rs: MappedRuleset, st: VirtualStep) => {
+  const scope = rs.workflowScope;
+  if (!scope) return false;
+  const listed = scope.workflows.some((w) => w.id === st.workflowMyclaimId);
+  return scope.mode === 'ALL' || (scope.mode === 'INCLUDE' ? listed : !listed);
+};
+
 /**
  * statuses του ruleset -> βήματα workflow του πελάτη: με τον αριθμό του myClaim, και με το όνομα όσα βήματα δεν έχουν αριθμό.
- * Μόνο όταν ισχύει σε όλα τα workflows· αλλιώς δεν ξέρουμε σε ποια. Όσα συνδέθηκαν με το χέρι μένουν:
- * βγαίνει μόνο ό,τι αφαιρέθηκε στο myClaim από την προηγούμενη εισαγωγή.
+ * Μόνο στα workflows όπου τρέχει (όλα, ή όσα λέει το INCLUDE / EXCLUDE)· με άγνωστη ρύθμιση κανένα.
+ * Όσα συνδέθηκαν με το χέρι μένουν: βγαίνει μόνο ό,τι αφαιρέθηκε στο myClaim από την προηγούμενη εισαγωγή.
  */
 export function stepLinks(rs: MappedRuleset, before: MyclaimStatus[], steps: VirtualStep[], linked: Set<number>) {
   const is = (s: { id: string; name: string | null }, st: VirtualStep) =>
     st.myclaimId ? st.myclaimId === s.id : s.name !== null && nameKey(s.name) === nameKey(st.name);
-  const add = rs.allWorkflows ? steps.filter((st) => (st.id === null || !linked.has(st.id)) && rs.statuses.some((s) => is(s, st))) : [];
+  const add = steps.filter((st) => inScope(rs, st) && (st.id === null || !linked.has(st.id)) && rs.statuses.some((s) => is(s, st)));
   const gone = before.filter((b) => !rs.statuses.some((s) => s.id === b.id));
   const remove = steps.filter((st) => st.id !== null && linked.has(st.id) && gone.some((s) => is(s, st)) && !rs.statuses.some((s) => is(s, st)));
-  const unmatched = rs.statuses.filter((s) => !steps.some((st) => is(s, st)));
+  const unmatched = rs.statuses.filter((s) => !steps.some((st) => inScope(rs, st) && is(s, st)));
   return { add, remove, unmatched };
 }
 
@@ -79,7 +88,7 @@ export async function planRulesets(db: Pick<DB, 'select'>, list: MappedRuleset[]
     const oldExtra = (old?.extra ?? {}) as Extra;
     const oldMyclaim = oldExtra.myclaim as Extra | undefined;
     const item: RulesetPlanItem = {
-      ruleset: rs, status: 'new', existing: old ? { id: old.id } : null,
+      ruleset: rs, status: 'new', existing: old ? { id: old.id, archived: Boolean(old.archivedAt) } : null,
       needs: rs.ruleIds.filter((id) => !known.has(id) && importable.has(id)),
       // χωρίς event στο myClaim μένει ό,τι έγραψε κάποιος στο portal, εκτός αν το είχε φέρει προηγούμενη εισαγωγή
       trigger: rs.event || (oldMyclaim?.events ? null : old?.trigger ?? null),
@@ -100,8 +109,15 @@ export async function planRulesets(db: Pick<DB, 'select'>, list: MappedRuleset[]
       const label = (s: MyclaimStatus) => s.name ?? `#${s.id}`;
       item.notes.push(`Statuses στο myClaim: ${rs.statuses.map(label).join(', ')}`);
       if (add.length) item.notes.push(`Συνδέεται με: ${path(add)}`);
-      if (!rs.allWorkflows) item.notes.push('Δεν ισχύει σε όλα τα workflows: η σύνδεση με statuses γίνεται με το χέρι.');
-      else if (unmatched.length) item.notes.push(`Δεν υπάρχουν σε workflow του πελάτη: ${unmatched.map(label).join(', ')}`);
+      const scope = rs.workflowScope;
+      const wfName = (w: { id: string; name: string | null }) => (w.name ? `«${w.name}» (${w.id})` : `myClaim workflow ${w.id}`);
+      if (!scope) item.notes.push('Άγνωστο σε ποια workflows τρέχει: η σύνδεση με statuses γίνεται με το χέρι.');
+      else if (scope.mode !== 'ALL') {
+        item.notes.push(`${scope.mode === 'INCLUDE' ? 'Τρέχει μόνο στα workflows' : 'Τρέχει σε όλα τα workflows εκτός από'}: ${scope.workflows.map(wfName).join(', ')}`);
+        const missing = scope.mode === 'INCLUDE' ? scope.workflows.filter((w) => !steps.some((st) => st.workflowMyclaimId === w.id)) : [];
+        if (missing.length) item.notes.push(`Δεν έχουν εισαχθεί στο portal: ${missing.map(wfName).join(', ')}· εκεί δεν συνδέεται.`);
+      }
+      if (scope && unmatched.length) item.notes.push(`Δεν υπάρχουν σε workflow του πελάτη: ${unmatched.map(label).join(', ')}`);
     }
     if (!old) {
       const twin = manual.find((m) => nameKey(m.name) === nameKey(rs.name));
@@ -127,6 +143,7 @@ export async function planRulesets(db: Pick<DB, 'select'>, list: MappedRuleset[]
     const owners = links.filter((l) => l.rulesetId === old.id);
     item.newLink = !owners.some((l) => l.customerId === customerId);
     if (item.newLink) item.changes.push('Σύνδεση με τον πελάτη');
+    if (old.archivedAt) item.changes.push('Επαναφορά: είναι αρχειοθετημένο (διαγραμμένο) στο portal');
     const others = owners.filter((l) => l.customerId !== customerId).map((l) => l.name);
     if (others.length && item.changes.length) item.notes.push(`Το χρησιμοποιούν και: ${others.join(', ')}`);
     item.status = item.changes.length ? 'changed' : 'same';
@@ -142,7 +159,7 @@ export async function applyRuleset(tx: Pick<DB, 'select' | 'insert' | 'update' |
   let id: number;
   if (i.existing) {
     id = i.existing.id;
-    await tx.update(rulesets).set({ ...values, updatedAt: new Date() }).where(eq(rulesets.id, id));
+    await tx.update(rulesets).set({ ...values, archivedAt: null, updatedAt: new Date() }).where(eq(rulesets.id, id));
   } else {
     [{ id }] = await tx.insert(rulesets).values({ ...values, myclaimId: rs.myclaimId }).returning({ id: rulesets.id });
   }

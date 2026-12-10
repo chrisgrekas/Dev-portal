@@ -1,18 +1,19 @@
 // εδω ειναι ολα μαζι (dto, service, controller, module) σε ενα αρχειο γιατι ειναι μικρο
 // αν μεγαλωσει να το σπασουμε σε αρχεια οπως τα rules
 import { Body, ConflictException, Controller, Get, Injectable, Module, NotFoundException, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
-import { ApiCookieAuth, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { ApiCookieAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { ArrayUnique, IsArray, IsBoolean, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
-import { and, asc, eq, exists, ilike, or, sql } from 'drizzle-orm';
+import { and, asc, eq, exists, ilike, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { InjectDb } from '../db/db.module';
 import type { DB } from '../db/client';
-import { rulesetCustomers, rulesetRules, rulesets, rulesetSteps, workflowCustomers, workflows, workflowSteps } from '../db/schema';
+import { rules, rulesetCustomers, rulesetRules, rulesets, rulesetSteps, workflowCustomers, workflows, workflowSteps } from '../db/schema';
 import { ChangeLogService } from '../common/changelog.service';
 import { ListQuery, offset } from '../common/pagination';
 import { setLinks } from '../common/links';
 import { authorOf, CurrentUser, Principal, Roles } from '../auth/auth.decorators';
 import { MAX } from '../common/limits';
 import { CopyDto } from '../rules/rules.dto';
+import { ReasonDto } from '../common/reason.dto';
 
 /** Κενό ή μόνο κενά → null. */
 // π.χ. '   ' γινεται null, 'abc' μενει 'abc', και αν δεν σταλθηκε καθολου μενει undefined (δεν το αγγιζουμε)
@@ -110,6 +111,8 @@ export class RulesetsService {
             where ${rulesetSteps.rulesetId} = ${rulesets.id} and ${workflows.requestId} is not null)
           and not exists (select 1 from ${rulesetCustomers} where ${rulesetCustomers.rulesetId} = ${rulesets.id})`
         : undefined,
+      // τα αρχειοθετημένα («σβησμένα») μόνο όταν ζητηθούν
+      q.archived ? isNotNull(rulesets.archivedAt) : isNull(rulesets.archivedAt),
     );
     const items = await this.db.select().from(rulesets).where(where).orderBy(rulesets.name).limit(q.pageSize).offset(offset(q));
     const [{ count }] = await this.db.select({ count: sql<number>`count(*)::int` }).from(rulesets).where(where);
@@ -121,7 +124,7 @@ export class RulesetsService {
       where: eq(rulesets.id, id),
       with: {
         // τα rules με την σειρα τους, και απο το καθε rule μονο id, ονομα, περιγραφη (δεν χρειαζομαστε τον κωδικα εδω)
-        rules: { orderBy: [asc(rulesetRules.order)], with: { rule: { columns: { id: true, name: true, description: true } } } },
+        rules: { orderBy: [asc(rulesetRules.order)], with: { rule: { columns: { id: true, name: true, description: true, archivedAt: true } } } },
         steps: { with: { step: { with: { workflow: { columns: { id: true, name: true } } } } } },
         customers: { with: { customer: { columns: { id: true, name: true, customerNumber: true } } } },
       },
@@ -129,7 +132,8 @@ export class RulesetsService {
     if (!rs) throw new NotFoundException(`Ruleset ${id} not found`);
     return {
       ...rs,
-      rules: rs.rules.map((r) => ({ ...r.rule, order: r.order })),
+      // τα αρχειοθετημένα rules δεν φαίνονται· η θέση τους κρατιέται για την επαναφορά (βλ. setRules)
+      rules: rs.rules.filter((r) => !r.rule.archivedAt).map(({ rule: { archivedAt: _a, ...rule }, order }) => ({ ...rule, order })),
       steps: rs.steps.map((s) => ({ id: s.step.id, name: s.step.name, workflow: s.step.workflow })),
       // ταξινομουμε τους πελατες με το νουμερο τους για να φαινονται παντα με την ιδια σειρα
       customers: rs.customers.map((c) => c.customer).sort((a, b) => a.customerNumber.localeCompare(b.customerNumber)),
@@ -137,10 +141,16 @@ export class RulesetsService {
   }
 
   // σαν το setLinks αλλα κραταει και την σειρα (order = η θεση στον πινακα)
+  // Τα αρχειοθετημένα rules δεν τα βλέπει η φόρμα, οπότε δεν τα στέλνει: μένουν στο τέλος για να γυρίσουν με την επαναφορά.
   private async setRules(tx: any, id: number, ruleIds?: number[]) {
     if (ruleIds === undefined) return;
+    const archived: number[] = (await tx.select({ id: rulesetRules.ruleId }).from(rulesetRules)
+      .innerJoin(rules, eq(rules.id, rulesetRules.ruleId))
+      .where(and(eq(rulesetRules.rulesetId, id), isNotNull(rules.archivedAt))).orderBy(asc(rulesetRules.order)))
+      .map((r: { id: number }) => r.id).filter((r: number) => !ruleIds.includes(r));
     await tx.delete(rulesetRules).where(eq(rulesetRules.rulesetId, id));
-    if (ruleIds.length) await tx.insert(rulesetRules).values(ruleIds.map((ruleId, order) => ({ rulesetId: id, ruleId, order })));
+    const all = [...ruleIds, ...archived];
+    if (all.length) await tx.insert(rulesetRules).values(all.map((ruleId, order) => ({ rulesetId: id, ruleId, order })));
   }
 
   async create(dto: CreateRulesetDto, author: string) {
@@ -195,6 +205,18 @@ export class RulesetsService {
     }).catch(duplicateMyclaimId);
     return this.get(id);
   }
+
+  /** Αρχειοθέτηση («διαγραφή») και επαναφορά: κρύβεται παντού, οι συνδέσεις του (πελάτες, βήματα, rules) μένουν. */
+  async setArchived(id: number, archived: boolean, reason: string, author: string) {
+    await this.db.transaction(async (tx) => {
+      const [rs] = await tx.select({ archivedAt: rulesets.archivedAt }).from(rulesets).where(eq(rulesets.id, id)).for('update');
+      if (!rs) throw new NotFoundException(`Ruleset ${id} not found`);
+      if (Boolean(rs.archivedAt) === archived) throw new ConflictException(archived ? 'Ruleset is already archived' : 'Ruleset is not archived');
+      await tx.update(rulesets).set({ archivedAt: archived ? new Date() : null, updatedAt: new Date() }).where(eq(rulesets.id, id));
+      await this.changes.log({ entityType: 'Ruleset', entityId: id, action: archived ? 'archive' : 'restore', reason: reason.trim(), author }, tx);
+    });
+    return this.get(id);
+  }
 }
 
 @ApiTags('rulesets') @ApiCookieAuth() @ApiSecurity('api-key')
@@ -214,6 +236,15 @@ export class RulesetsController {
   @Roles('admin', 'editor') @Post(':id/copy')
   copy(@Param('id', ParseIntPipe) id: number, @Body() dto: CopyDto, @CurrentUser() p: Principal) {
     return this.svc.copy(id, dto.name, authorOf(p));
+  }
+  // «διαγραφή»: το ruleset κρύβεται παντού, οι συνδέσεις του μένουν για την επαναφορά
+  @Roles('admin', 'editor') @Post(':id/archive') @ApiOperation({ summary: 'Αρχειοθέτηση (διαγραφή) ruleset' })
+  archive(@Param('id', ParseIntPipe) id: number, @Body() dto: ReasonDto, @CurrentUser() p: Principal) {
+    return this.svc.setArchived(id, true, dto.reason, authorOf(p));
+  }
+  @Roles('admin', 'editor') @Post(':id/restore') @ApiOperation({ summary: 'Επαναφορά αρχειοθετημένου ruleset' })
+  restore(@Param('id', ParseIntPipe) id: number, @Body() dto: ReasonDto, @CurrentUser() p: Principal) {
+    return this.svc.setArchived(id, false, dto.reason, authorOf(p));
   }
 }
 

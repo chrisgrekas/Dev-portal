@@ -14,7 +14,7 @@ describe('myClaim: conditionText', () => {
 });
 
 describe('myClaim: σειρά βημάτων workflow', () => {
-  it('ξεκινά από το opened και τελειώνει στο closed, ακόμα και με κύκλο', () => {
+  it('ξεκινά από το opened και τελειώνει στο closed, ακόμα και με κύκλο· αφήνει έξω statuses άλλων πελατών', () => {
     const link = (id: number, statusType: string) => ({ workflow_id: 900, status_id: id, roles: ['INSURANCE'], statusType });
     const file = {
       format: 'devportal-myclaim-rules', version: 3, customerNumber: '1', rules: [], rulesets: [],
@@ -23,10 +23,14 @@ describe('myClaim: σειρά βημάτων workflow', () => {
       statusDetails: [
         { id: 2, name: 'Ανάθεση', statusType: 'custom', parents: [link(1, 'opened')], children: [link(1, 'opened'), link(3, 'closed'), link(4, 'custom')] },
         { id: 4, name: 'Έλεγχος', statusType: 'custom', parents: [link(2, 'custom')], children: [link(3, 'closed')] },
+        // κοινά statuses του myClaim: ξέρουν και statuses άλλων πελατών (99), που δεν μπαίνουν
+        { id: 1, name: 'Αρχή', owner_id: null, statusType: 'opened', parents: [], children: [link(2, 'custom'), link(99, 'custom')] },
+        { id: 3, name: 'Τέλος', owner_id: null, statusType: 'closed', parents: [link(4, 'custom'), link(99, 'custom')], children: [] },
       ],
     };
     const [wf] = parseMyclaimFile(Buffer.from(JSON.stringify(file))).workflows;
     expect(wf.statuses.map((s) => s.id)).toEqual(['1', '2', '4', '3']);
+    expect(wf.transitions.some((t) => t.from === '99' || t.to === '99')).toBe(false);
   });
 });
 

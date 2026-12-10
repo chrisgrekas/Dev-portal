@@ -29,6 +29,8 @@ export const ENTITY_ROUTE: Record<string, string> = {
 export function describeAction(action: string) {
   if (action === 'create') return 'Δημιουργία';
   if (action === 'update') return 'Αλλαγή στοιχείων';
+  if (action === 'archive') return 'Διαγραφή (αρχειοθέτηση)';
+  if (action === 'restore') return 'Επαναφορά';
   if (parseStatusAction(action)) return 'Αλλαγή status';
   if (action.startsWith('delete') && !action.startsWith('delete step ')) return `Διαγραφή${action.slice(6)}`;
   const v = /^version (\d+)$/.exec(action);

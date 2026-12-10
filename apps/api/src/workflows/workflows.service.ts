@@ -103,9 +103,10 @@ export class WorkflowsService {
         ruleId: rules.id, ruleName: rules.name, ruleDescription: rules.description, ruleOrder: rulesetRules.order,
       })
       .from(rulesetSteps)
-      .innerJoin(rulesets, eq(rulesets.id, rulesetSteps.rulesetId))
+      // τα αρχειοθετημένα rulesets / rules δεν φαίνονται
+      .innerJoin(rulesets, and(eq(rulesets.id, rulesetSteps.rulesetId), isNull(rulesets.archivedAt)))
       .leftJoin(rulesetRules, eq(rulesetRules.rulesetId, rulesets.id))
-      .leftJoin(rules, eq(rules.id, rulesetRules.ruleId))
+      .leftJoin(rules, and(eq(rules.id, rulesetRules.ruleId), isNull(rules.archivedAt)))
       .where(inArray(rulesetSteps.stepId, stepIds))
       .orderBy(rulesets.name, rulesetRules.order);
 

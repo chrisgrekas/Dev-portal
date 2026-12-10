@@ -18,7 +18,8 @@ type Extra = Record<string, unknown>;
 interface PlanItem {
   rule: MappedRule;
   status: 'new' | 'changed' | 'same' | 'error';
-  existing: { id: number; version: number } | null;
+  /** archived: ήταν αρχειοθετημένο και η εισαγωγή το επαναφέρει */
+  existing: { id: number; version: number; archived: boolean } | null;
   content: VersionContent | null;
   /** τι ακριβώς γράφεται σε υπάρχον rule */
   newVersion: boolean;
@@ -117,7 +118,8 @@ export class MyclaimImportService {
           continue;
         }
         const { id } = i.existing;
-        await tx.update(rules).set({ name: i.rule.name, source: 'sync', extra: i.extra, updatedAt: new Date() }).where(eq(rules.id, id));
+        await tx.update(rules).set({ name: i.rule.name, source: 'sync', extra: i.extra, archivedAt: null, updatedAt: new Date() }).where(eq(rules.id, id));
+        if (i.existing.archived) await log(id, 'restore');
         if (i.newLink) await tx.insert(ruleCustomers).values({ ruleId: id, customerId: customer.id });
         if (i.newMeta || i.newLink) await log(id, 'update');
         if (i.newVersion || content !== i.content) {
@@ -134,6 +136,7 @@ export class MyclaimImportService {
       const steps = rulesetsTodo.length ? await realSteps(tx, customer.id) : [];
       for (const i of rulesetsTodo) {
         const id = await applyRuleset(tx, i, customer.id, steps);
+        if (i.existing?.archived) await this.changes.log({ entityType: 'Ruleset', entityId: id, action: 'restore', reason, author }, tx);
         await this.changes.log({ entityType: 'Ruleset', entityId: id, action: i.existing ? 'update' : 'create', reason, author }, tx);
         result[i.existing ? 'updated' : 'created']++;
       }
@@ -202,7 +205,7 @@ export class MyclaimImportService {
         if (twin) item.notes.push(`Υπάρχει ήδη rule με το ίδιο όνομα χωρίς myClaim ID (#${twin.id}). Για να ενημερωθεί εκείνο, βάλε του πρώτα myClaim ID ${rule.myclaimId}.`);
         continue;
       }
-      item.existing = { id: old.id, version: v?.version ?? 0 };
+      item.existing = { id: old.id, version: v?.version ?? 0, archived: Boolean(old.archivedAt) };
       item.newVersion = !v || !sameContent(v, item.content);
       const renamed = old.name !== rule.name;
       const details = stable(oldExtra.myclaim) !== stable(rule.extra);
@@ -213,6 +216,7 @@ export class MyclaimImportService {
       if (renamed) item.changes.push(`Όνομα: ${old.name} → ${rule.name}`);
       if (details) item.changes.push('Στοιχεία myClaim (ενεργό, κατηγορίες, επιλογές)');
       if (item.newLink) item.changes.push('Σύνδεση με τον πελάτη');
+      if (old.archivedAt) item.changes.push('Επαναφορά: είναι αρχειοθετημένο (διαγραμμένο) στο portal');
       item.status = item.changes.length ? 'changed' : 'same';
       const others = mine.filter((l) => l.customerId !== customer.id).map((l) => l.name);
       if (others.length && item.changes.length) item.notes.push(`Το χρησιμοποιούν και: ${others.join(', ')}`);

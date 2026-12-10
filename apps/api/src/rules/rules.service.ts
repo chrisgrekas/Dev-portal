@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { and, desc, eq, exists, ilike, inArray, notExists, or, sql } from 'drizzle-orm';
+import { and, desc, eq, exists, ilike, inArray, isNotNull, isNull, notExists, or, sql } from 'drizzle-orm';
 import { InjectDb } from '../db/db.module';
 import type { DB } from '../db/client';
 import { RuleAction, RuleBranch, ruleCustomers, ruleEnvironments, rules, ruleVersions } from '../db/schema';
@@ -71,11 +71,13 @@ export class RulesService {
         : undefined,
       // notExists = το rule δεν εχει κανεναν πελατη
       q.withoutCustomer ? notExists(this.db.select().from(ruleCustomers).where(eq(ruleCustomers.ruleId, rules.id))) : undefined,
+      // τα αρχειοθετημένα («σβησμένα») μόνο όταν ζητηθούν
+      q.archived ? isNotNull(rules.archivedAt) : isNull(rules.archivedAt),
     );
     const items = await this.db
       .select({
         id: rules.id, name: rules.name, description: rules.description, myclaimId: rules.myclaimId,
-        source: rules.source, updatedAt: rules.updatedAt,
+        source: rules.source, updatedAt: rules.updatedAt, archivedAt: rules.archivedAt,
         // subquery που βρισκει την μεγαλυτερη εκδοση για καθε rule
         currentVersion: sql<number>`(select max(${ruleVersions.version}) from ${ruleVersions} where ${ruleVersions.ruleId} = ${rules.id})`,
       })
@@ -91,7 +93,7 @@ export class RulesService {
       with: {
         customers: { with: { customer: true } },
         environments: { with: { environment: true } },
-        rulesets: { with: { ruleset: { columns: { id: true, name: true } } } },
+        rulesets: { with: { ruleset: { columns: { id: true, name: true, archivedAt: true } } } },
       },
     });
     if (!rule) throw new NotFoundException(`Rule ${id} not found`);
@@ -103,7 +105,8 @@ export class RulesService {
       ...rule,
       customers: rule.customers.map((c) => c.customer),
       environments: rule.environments.map((e) => e.environment),
-      rulesets: rule.rulesets.map((r) => r.ruleset),
+      // τα αρχειοθετημένα rulesets δεν φαίνονται (η σύνδεση μένει για την επαναφορά)
+      rulesets: rule.rulesets.map((r) => r.ruleset).filter((r) => !r.archivedAt).map(({ id, name }) => ({ id, name })),
       currentVersion: current ? withBranches(current) : null,
       ...(await this.chain(id, current?.actions ?? null)),
     };
@@ -142,7 +145,7 @@ export class RulesService {
         select v.actions from ${ruleVersions} v where v.rule_id = r.id order by v.version desc limit 1
       ) latest on true
       cross join lateral jsonb_array_elements(coalesce(latest.actions, '[]'::jsonb)) a
-      where r.id <> ${id}
+      where r.id <> ${id} and r.archived_at is null
         and a->>'layout' = 'rule_ref' and a->>'targetRuleId' = ${String(id)}
       group by r.id, r.name
       order by r.name`);
@@ -289,6 +292,21 @@ export class RulesService {
       await this.changes.log({ entityType: 'Rule', entityId: id, action: `version ${v.version}`, reason: dto.reason, author }, tx);
       return withBranches(v);
     });
+  }
+
+  /**
+   * Αρχειοθέτηση («διαγραφή») και επαναφορά. Οι εκδόσεις δεν σβήνονται ποτέ: το rule απλώς κρύβεται
+   * από λίστες, αναζήτηση, πελάτες, rulesets και workflows, και οι συνδέσεις του μένουν για την επαναφορά.
+   */
+  async setArchived(id: number, archived: boolean, reason: string, author: string) {
+    await this.db.transaction(async (tx) => {
+      const [r] = await tx.select({ archivedAt: rules.archivedAt }).from(rules).where(eq(rules.id, id)).for('update');
+      if (!r) throw new NotFoundException(`Rule ${id} not found`);
+      if (Boolean(r.archivedAt) === archived) throw new ConflictException(archived ? 'Rule is already archived' : 'Rule is not archived');
+      await tx.update(rules).set({ archivedAt: archived ? new Date() : null, updatedAt: new Date() }).where(eq(rules.id, id));
+      await this.changes.log({ entityType: 'Rule', entityId: id, action: archived ? 'archive' : 'restore', reason: reason.trim(), author }, tx);
+    });
+    return this.get(id);
   }
 
   private async ensureExists(id: number) {

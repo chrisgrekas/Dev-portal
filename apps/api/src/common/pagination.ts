@@ -30,6 +30,10 @@ export class ListQuery {
   // απο το query ερχεται σαν string 'true' οποτε το μετατρεπουμε σε κανονικο boolean
   @IsOptional() @Transform(({ value }) => value === true || value === 'true') @IsBoolean()
   withoutCustomer?: boolean;
+
+  @ApiPropertyOptional({ description: 'Μόνο τα αρχειοθετημένα (rules, rulesets)· χωρίς αυτό, μόνο τα ενεργά' })
+  @IsOptional() @Transform(({ value }) => value === true || value === 'true') @IsBoolean()
+  archived?: boolean;
 }
 
 export interface Page<T> {

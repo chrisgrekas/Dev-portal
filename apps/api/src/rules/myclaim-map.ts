@@ -37,8 +37,11 @@ export interface MappedRuleset {
   /** myClaim ids, με τη σειρά εκτέλεσης */
   ruleIds: string[];
   statuses: MyclaimStatus[];
-  /** ισχύει σε όλα τα workflows, άρα τα statuses μπορούν να συνδεθούν με το όνομα */
-  allWorkflows: boolean;
+  /**
+   * Σε ποια workflows του myClaim τρέχει: ALL = όλα, INCLUDE = μόνο στα ids, EXCLUDE = όλα εκτός από τα ids.
+   * null = άγνωστη ρύθμιση, οπότε η σύνδεση με statuses γίνεται με το χέρι.
+   */
+  workflowScope: { mode: 'ALL' | 'INCLUDE' | 'EXCLUDE'; workflows: { id: string; name: string | null }[] } | null;
   extra: Json;
   error: string | null;
 }
@@ -214,6 +217,9 @@ function mapWorkflows(details: unknown[], workflowNames: Map<string, string>, na
   const byWorkflow = new Map<string, Map<string, MappedTransition>>();
   // τύπος status του myClaim: opened = αρχή, closed = τέλος
   const types = new Map<string, string>();
+  // statuses που ξέρουμε: του πελάτη και τα κοινά του myClaim (έρχονται με τα στοιχεία τους στο αρχείο)
+  const known = new Set(own);
+  for (const raw of details) if (isObj(raw) && str(raw.id)) known.add(str(raw.id));
   for (const raw of details) {
     if (!isObj(raw)) continue;
     const self = str(raw.id);
@@ -230,6 +236,8 @@ function mapWorkflows(details: unknown[], workflowNames: Map<string, string>, na
       if (!names.has(other) && str(l.name)) names.set(other, str(l.name).trim());
       if (!types.has(other) && str(l.statusType)) types.set(other, str(l.statusType));
       const [from, to] = kind === 'child' ? [self, other] : [other, self];
+      // κοινό workflow (π.χ. «Προεπιλογή»): οι μεταβάσεις προς statuses άλλων πελατών δεν είναι του πελάτη
+      if (!known.has(from) || !known.has(to)) continue;
       const edges = byWorkflow.get(wf) ?? byWorkflow.set(wf, new Map()).get(wf)!;
       const roles = (Array.isArray(l.roles) ? l.roles : []).map(str).filter(Boolean).map((r) => ROLES[r] ?? r).slice(0, MAX_ROLES);
       const label = l.actionButton === true && str(l.actionButtonText).trim() ? str(l.actionButtonText).trim().slice(0, MAX.short) : null;
@@ -268,7 +276,15 @@ function mapWorkflows(details: unknown[], workflowNames: Map<string, string>, na
   });
 }
 
-function mapRuleset(raw: unknown, names: StatusNames): MappedRuleset {
+function scopeOf(mode: unknown, ids: unknown, workflowNames: Map<string, string>): MappedRuleset['workflowScope'] {
+  const m = str(mode);
+  const list = (Array.isArray(ids) ? ids : []).map(str).filter((x) => /^\d{1,20}$/.test(x));
+  if (m === 'ALL') return { mode: 'ALL', workflows: [] };
+  if ((m === 'INCLUDE' || m === 'EXCLUDE') && list.length) return { mode: m, workflows: list.map((id) => ({ id, name: workflowNames.get(id) ?? null })) };
+  return null;
+}
+
+function mapRuleset(raw: unknown, names: StatusNames, workflowNames: Map<string, string>): MappedRuleset {
   const {
     id, name, active, rules, statuses, events, networkTypes, triggerType, eventMoment, visibility, category, ignoreWorkflows,
     triggeringRolesType, clearTrafficLight, accounting, triggeredOnStatus, onStatusesOnly, ...rest
@@ -293,7 +309,7 @@ function mapRuleset(raw: unknown, names: StatusNames): MappedRuleset {
     event: list(events).join(', '),
     ruleIds: [...new Set(list(rules))],
     statuses: statusList,
-    allWorkflows: ignoreWorkflows === 'ALL',
+    workflowScope: scopeOf(ignoreWorkflows, isObj(raw) ? raw.workflow_ids : undefined, workflowNames),
     extra: { active: active === true, ...compact({ statuses: statusList, events, ...rest }) },
     error: null,
   };
@@ -329,7 +345,7 @@ export function parseMyclaimFile(buffer: Buffer): MyclaimFile {
   if (workflows.length > MAX_RULES) throw new BadRequestException(`Το αρχείο έχει πάνω από ${MAX_RULES} workflows.`);
   const ruleNames = new Map(data.rules.filter(isObj).map((r) => [str(r.id), str(r.name).trim()] as const).filter(([id, n]) => id && n));
   const rules = data.rules.map((r) => mapRule(r, { statuses: names, workflows: workflowNames, rules: ruleNames }));
-  const rulesets = rawRulesets.map((r) => mapRuleset(r, names));
+  const rulesets = rawRulesets.map((r) => mapRuleset(r, names, workflowNames));
   for (const list of [rules, rulesets]) {
     if (new Set(list.map((r) => r.myclaimId)).size !== list.length) throw new BadRequestException('Το αρχείο έχει το ίδιο rule ή ruleset δύο φορές.');
   }

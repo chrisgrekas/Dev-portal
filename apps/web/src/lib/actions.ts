@@ -118,6 +118,7 @@ export async function createPlaceholderRule(name: string, customerIds?: number[]
     description: r.description,
     myclaimId: r.myclaimId,
     source: r.source,
+    archivedAt: null,
     updatedAt: r.updatedAt,
     currentVersion: r.currentVersion?.version ?? null,
   };

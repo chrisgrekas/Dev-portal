@@ -4585,3 +4585,17 @@ a.wf-tag:hover {
   top: 12%;
   right: 22%;
 }
+
+/* σελίδα αρχειοθετημένου («διαγραμμένου») rule / ruleset */
+.archived-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--orange-bg);
+  color: var(--orange);
+  font-size: 14px;
+}

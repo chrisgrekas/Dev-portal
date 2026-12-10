@@ -11,6 +11,7 @@ import { useIdParam, useTitle } from '../../lib/hooks';
 import NotFound from '../NotFound';
 import { RulesetSheet } from './RulesetSheet';
 import { CopySheet } from '../../components/CopySheet';
+import { ArchiveSheet, ArchivedBanner } from '../../components/ArchiveSheet';
 
 export default function RulesetDetail() {
   const id = useIdParam();
@@ -23,6 +24,7 @@ function RulesetPage({ id }: { id: number }) {
   const ctx = useCustomerContext();
   const [editing, setEditing] = useState(false);
   const [copying, setCopying] = useState(false);
+  const [archive, setArchive] = useState<null | 'archive' | 'restore'>(null);
   const query = useQuery({ queryKey: ['ruleset', id], queryFn: () => api<RulesetDetailT>(`/rulesets/${id}`) });
   useTitle(query.data?.name);
 
@@ -64,8 +66,11 @@ function RulesetPage({ id }: { id: number }) {
           )
         }
         actions={
-          canEdit && (
+          canEdit && !rs.archivedAt && (
             <>
+              <Button variant="danger" onClick={() => setArchive('archive')}>
+                Διαγραφή
+              </Button>
               <Button variant="secondary" onClick={() => setCopying(true)}>
                 Αντιγραφή
               </Button>
@@ -76,6 +81,8 @@ function RulesetPage({ id }: { id: number }) {
           )
         }
       />
+
+      {rs.archivedAt && <ArchivedBanner kind="ruleset" archivedAt={rs.archivedAt} onRestore={canEdit ? () => setArchive('restore') : undefined} />}
 
       <dl className="meta">
         {(
@@ -186,6 +193,18 @@ function RulesetPage({ id }: { id: number }) {
 
       {editing && <RulesetSheet ruleset={rs} onClose={() => setEditing(false)} />}
       {copying && <CopySheet kind="ruleset" source={rs} onClose={() => setCopying(false)} />}
+      {archive && (
+        <ArchiveSheet
+          kind="ruleset"
+          item={rs}
+          restore={archive === 'restore'}
+          warnings={[
+            ...(byWorkflow.size ? [`Δεν θα τρέχει στα workflows: ${[...byWorkflow.values()].map((w) => w.name).join(', ')}.`] : []),
+            ...(rs.customers.length ? [`Δεν θα φαίνεται στους πελάτες: ${rs.customers.map((c) => c.name).join(', ')}.`] : []),
+          ]}
+          onClose={() => setArchive(null)}
+        />
+      )}
     </>
   );
 }

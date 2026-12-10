@@ -15,6 +15,7 @@ import { useIdParam, useTitle } from '../../lib/hooks';
 import NotFound from '../NotFound';
 import { EditRuleSheet, NewVersionSheet } from './RuleSheets';
 import { CopySheet } from '../../components/CopySheet';
+import { ArchiveSheet, ArchivedBanner } from '../../components/ArchiveSheet';
 import { VersionHistory } from './VersionHistory';
 
 type Tab = 'code' | 'history';
@@ -30,7 +31,7 @@ function RuleDetailPage({ id }: { id: number }) {
   const ctx = useCustomerContext();
   const [params, setParams] = useSearchParams();
   const tab: Tab = params.get('tab') === 'history' ? 'history' : 'code';
-  const [sheet, setSheet] = useState<null | 'version' | 'edit' | 'copy'>(null);
+  const [sheet, setSheet] = useState<null | 'version' | 'edit' | 'copy' | 'archive' | 'restore'>(null);
 
   const query = useQuery({ queryKey: ['rule', id], queryFn: () => api<Rule>(`/rules/${id}`) });
   useTitle(query.data?.name);
@@ -54,8 +55,11 @@ function RuleDetailPage({ id }: { id: number }) {
         title={<span className="mono">{rule.name}</span>}
         subtitle={rule.description}
         actions={
-          canEdit && (
+          canEdit && !rule.archivedAt && (
             <>
+              <Button variant="danger" onClick={() => setSheet('archive')}>
+                Διαγραφή
+              </Button>
               <Button variant="secondary" onClick={() => setSheet('copy')}>
                 Αντιγραφή
               </Button>
@@ -67,6 +71,8 @@ function RuleDetailPage({ id }: { id: number }) {
           )
         }
       />
+
+      {rule.archivedAt && <ArchivedBanner kind="rule" archivedAt={rule.archivedAt} onRestore={canEdit ? () => setSheet('restore') : undefined} />}
 
       <dl className="meta">
         <div>
@@ -147,6 +153,18 @@ function RuleDetailPage({ id }: { id: number }) {
       {sheet === 'version' && <NewVersionSheet rule={rule} onClose={() => setSheet(null)} />}
       {sheet === 'edit' && <EditRuleSheet rule={rule} onClose={() => setSheet(null)} />}
       {sheet === 'copy' && <CopySheet kind="rule" source={rule} onClose={() => setSheet(null)} />}
+      {(sheet === 'archive' || sheet === 'restore') && (
+        <ArchiveSheet
+          kind="rule"
+          item={rule}
+          restore={sheet === 'restore'}
+          warnings={[
+            ...(rule.rulesets.length ? [`Βγαίνει από τα rulesets: ${rule.rulesets.map((r) => r.name).join(', ')}.`] : []),
+            ...(rule.calledBy?.length ? [`Το καλούν με «Apply Rule»: ${rule.calledBy.map((r) => r.name).join(', ')}. Η κάρτα τους θα δείχνει διαγραμμένο rule.`] : []),
+          ]}
+          onClose={() => setSheet(null)}
+        />
+      )}
     </>
   );
 }

@@ -26,14 +26,16 @@ export default function AllPage() {
   const lp = useListParams();
   const kind = (KINDS.includes(lp.get('kind') as Kind) ? lp.get('kind') : 'rules') as Kind;
   const search = lp.get('q') ?? '';
-  const onlyOrphans = lp.get('scope') !== 'all';
+  // «Διαγραμμένα»: τα αρχειοθετημένα rules / rulesets (τα workflows σβήνονται οριστικά)
+  const archived = kind !== 'workflows' && lp.get('archived') === '1';
+  const onlyOrphans = !archived && lp.get('scope') !== 'all';
   const [creating, setCreating] = useState(false);
 
   const query = useQuery({
-    queryKey: [kind, 'all-page', { search, page: lp.page, onlyOrphans }],
+    queryKey: [kind, 'all-page', { search, page: lp.page, onlyOrphans, archived }],
     queryFn: () =>
       api<Page<RuleListItem | Ruleset | Workflow>>(`/${kind}`, {
-        query: { search, page: lp.page, pageSize: PAGE_SIZE, withoutCustomer: onlyOrphans ? 'true' : undefined },
+        query: { search, page: lp.page, pageSize: PAGE_SIZE, withoutCustomer: onlyOrphans ? 'true' : undefined, archived: archived ? 'true' : undefined },
       }),
     placeholderData: keepPreviousData,
   });
@@ -46,7 +48,7 @@ export default function AllPage() {
         title="Όλα"
         subtitle={
           query.data
-            ? `${count(query.data.total, one, LABEL[kind].toLowerCase())}${onlyOrphans ? ' χωρίς πελάτη' : ''}`
+            ? `${count(query.data.total, one, LABEL[kind].toLowerCase())}${archived ? ' διαγραμμένα' : onlyOrphans ? ' χωρίς πελάτη' : ''}`
             : ' '
         }
         actions={
@@ -60,23 +62,37 @@ export default function AllPage() {
       />
       <Toolbar>
         <Segmented label="Τύπος" value={kind} onChange={(k) => lp.update({ kind: k === 'rules' ? undefined : k })} options={KINDS.map((k) => ({ value: k, label: LABEL[k] }))} />
-        <button
-          type="button"
-          className="toggle-chip"
-          aria-pressed={onlyOrphans}
-          onClick={() => lp.update({ scope: onlyOrphans ? 'all' : undefined })}
-          title="Rules, rulesets και workflows που δεν ανήκουν σε κανέναν πελάτη"
-        >
-          {onlyOrphans && <Icon name="check" size={13} />}
-          Μόνο χωρίς πελάτη
-        </button>
+        {!archived && (
+          <button
+            type="button"
+            className="toggle-chip"
+            aria-pressed={onlyOrphans}
+            onClick={() => lp.update({ scope: onlyOrphans ? 'all' : undefined })}
+            title="Rules, rulesets και workflows που δεν ανήκουν σε κανέναν πελάτη"
+          >
+            {onlyOrphans && <Icon name="check" size={13} />}
+            Μόνο χωρίς πελάτη
+          </button>
+        )}
+        {kind !== 'workflows' && (
+          <button
+            type="button"
+            className="toggle-chip"
+            aria-pressed={archived}
+            onClick={() => lp.update({ archived: archived ? undefined : '1' })}
+            title="Rules και rulesets που έχουν διαγραφεί (αρχειοθετηθεί) — από τη σελίδα τους γίνεται επαναφορά"
+          >
+            {archived && <Icon name="check" size={13} />}
+            Διαγραμμένα
+          </button>
+        )}
         <SearchField value={search} onChange={(q) => lp.update({ q })} placeholder={`Αναζήτηση ${LABEL[kind].toLowerCase()}`} />
       </Toolbar>
 
       <Resource query={query}>
         {(data) =>
           data.items.length === 0 ? (
-            <Empty title={search ? 'Κανένα αποτέλεσμα' : onlyOrphans ? `Όλα τα ${LABEL[kind].toLowerCase()} ανήκουν σε πελάτη` : 'Δεν υπάρχει τίποτα ακόμα'}>
+            <Empty title={search ? 'Κανένα αποτέλεσμα' : archived ? `Δεν υπάρχουν διαγραμμένα ${LABEL[kind].toLowerCase()}` : onlyOrphans ? `Όλα τα ${LABEL[kind].toLowerCase()} ανήκουν σε πελάτη` : 'Δεν υπάρχει τίποτα ακόμα'}>
               {onlyOrphans && !search && 'Ωραία — τίποτα δεν έχει μείνει χωρίς πελάτη.'}
             </Empty>
           ) : (

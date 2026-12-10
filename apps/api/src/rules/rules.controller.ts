@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Query } from '
 import { ApiCookieAuth, ApiOperation, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { authorOf, CurrentUser, Principal, Roles } from '../auth/auth.decorators';
 import { ListQuery } from '../common/pagination';
+import { ReasonDto } from '../common/reason.dto';
 import { CopyDto, CreateRuleDto, CreateVersionDto, UpdateRuleDto } from './rules.dto';
 import { RulesService } from './rules.service';
 
@@ -31,6 +32,17 @@ export class RulesController {
   @Roles('admin', 'editor') @Patch(':id') @ApiOperation({ summary: 'Αλλαγή μεταδεδομένων (όχι κώδικα)' })
   update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateRuleDto, @CurrentUser() p: Principal) {
     return this.svc.update(id, dto, authorOf(p));
+  }
+
+  // «διαγραφή»: το rule κρύβεται παντού, οι εκδόσεις και οι συνδέσεις του μένουν
+  @Roles('admin', 'editor') @Post(':id/archive') @ApiOperation({ summary: 'Αρχειοθέτηση (διαγραφή) rule· οι εκδόσεις μένουν' })
+  archive(@Param('id', ParseIntPipe) id: number, @Body() dto: ReasonDto, @CurrentUser() p: Principal) {
+    return this.svc.setArchived(id, true, dto.reason, authorOf(p));
+  }
+
+  @Roles('admin', 'editor') @Post(':id/restore') @ApiOperation({ summary: 'Επαναφορά αρχειοθετημένου rule' })
+  restore(@Param('id', ParseIntPipe) id: number, @Body() dto: ReasonDto, @CurrentUser() p: Principal) {
+    return this.svc.setArchived(id, false, dto.reason, authorOf(p));
   }
 
   // ολες οι εκδοσεις του rule, η πιο καινουργια πρωτη

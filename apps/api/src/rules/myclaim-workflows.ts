@@ -9,7 +9,8 @@ import type { MappedWorkflow } from './myclaim-map';
 export type WorkflowTargets = Map<string, number | 'new'>;
 
 /** Βήμα workflow του πελάτη όπως θα είναι μετά την εισαγωγή (id null = θα δημιουργηθεί). Για τη σύνδεση των rulesets. */
-export interface VirtualStep { id: number | null; name: string; workflow: string; myclaimId: string | null }
+/** workflowMyclaimId: από ποιο workflow του myClaim είναι το workflow του βήματος (για τα rulesets με INCLUDE / EXCLUDE) */
+export interface VirtualStep { id: number | null; name: string; workflow: string; myclaimId: string | null; workflowMyclaimId: string | null }
 
 export interface WorkflowPlanItem {
   workflow: MappedWorkflow;
@@ -124,9 +125,14 @@ export async function planWorkflows(db: Reader, list: MappedWorkflow[], customer
   // τα βήματα του πελάτη όπως θα είναι, για τα rulesets
   const applied = items.filter((i) => (i.status === 'new' || i.status === 'changed') && (!selected || selected.has(i.workflow.myclaimId)));
   const willMatch = new Map(applied.flatMap((i) => i.matched.map(([id, stepId]) => [stepId, id] as const)));
+  // workflow του πελάτη που θα πάρει τώρα το myClaim id του
+  const willLink = new Map(applied.filter((i) => i.target).map((i) => [i.target!.id, i.workflow.myclaimId] as const));
   const virtual: VirtualStep[] = [
-    ...steps.map((s) => ({ id: s.id, name: s.name, workflow: wfs.find((w) => w.id === s.workflowId)!.name, myclaimId: willMatch.get(s.id) ?? s.myclaimId })),
-    ...applied.flatMap((i) => i.addSteps.map((s) => ({ id: null, name: s.name, workflow: i.target?.name ?? i.workflow.name, myclaimId: s.id }))),
+    ...steps.map((s) => {
+      const wf = wfs.find((w) => w.id === s.workflowId)!;
+      return { id: s.id, name: s.name, workflow: wf.name, myclaimId: willMatch.get(s.id) ?? s.myclaimId, workflowMyclaimId: willLink.get(wf.id) ?? wf.myclaimId };
+    }),
+    ...applied.flatMap((i) => i.addSteps.map((s) => ({ id: null, name: s.name, workflow: i.target?.name ?? i.workflow.name, myclaimId: s.id, workflowMyclaimId: i.workflow.myclaimId }))),
   ];
   return { items, steps: virtual, choices: wfs.map(({ id, name, myclaimId }) => ({ id, name, myclaimId })) };
 }
@@ -134,7 +140,10 @@ export async function planWorkflows(db: Reader, list: MappedWorkflow[], customer
 /** Τα βήματα του πελάτη όπως είναι τώρα στη βάση (μετά την εγγραφή των workflows). */
 export async function realSteps(db: Reader, customerId: number): Promise<VirtualStep[]> {
   const { wfs, steps } = await customerWorkflows(db, customerId);
-  return steps.map((s) => ({ id: s.id, name: s.name, workflow: wfs.find((w) => w.id === s.workflowId)!.name, myclaimId: s.myclaimId }));
+  return steps.map((s) => {
+    const wf = wfs.find((w) => w.id === s.workflowId)!;
+    return { id: s.id, name: s.name, workflow: wf.name, myclaimId: s.myclaimId, workflowMyclaimId: wf.myclaimId };
+  });
 }
 
 /** Γράφει ένα workflow. Δεν σβήνει τίποτα: βήματα και μεταβάσεις που υπάρχουν μόνο στο portal μένουν. */
