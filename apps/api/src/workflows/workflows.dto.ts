@@ -34,6 +34,10 @@ export class UpdateWorkflowDto {
   @ApiProperty() @IsString() @MaxLength(MAX.text) @IsNotEmpty() reason: string;
 }
 
+export class DeleteWorkflowDto {
+  @ApiProperty() @IsString() @MaxLength(MAX.text) @IsNotEmpty() reason: string;
+}
+
 export class CreateStepDto {
   @ApiProperty() @IsString() @MaxLength(MAX.short) @IsNotEmpty() name: string;
   // αν δεν δωσεις σειρα μπαινει 0

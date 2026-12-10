@@ -3,12 +3,14 @@ import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { createHash } from 'crypto';
 import { InjectDb } from '../db/db.module';
 import type { DB } from '../db/client';
-import { customers, ruleCustomers, rules, rulesets, ruleVersions } from '../db/schema';
+import { customers, ruleCustomers, rules, rulesets, ruleVersions, workflows } from '../db/schema';
 import { ChangeLogService } from '../common/changelog.service';
 import { MappedRule, parseMyclaimFile } from './myclaim-map';
 import { applyRuleset, planRulesets } from './myclaim-rulesets';
-import type { ApplyMyclaimDto } from './myclaim-import.dto';
+import { applyWorkflow, planWorkflows, realSteps, WorkflowTargets } from './myclaim-workflows';
+import type { ApplyMyclaimDto, PreviewMyclaimDto } from './myclaim-import.dto';
 import { RulesService, sameContent, stable, VersionContent } from './rules.service';
+import type { RuleAction } from '../db/schema';
 
 type Reader = Pick<DB, 'select' | 'selectDistinctOn'>;
 type Extra = Record<string, unknown>;
@@ -28,7 +30,7 @@ interface PlanItem {
 }
 
 /**
- * Εισαγωγή rules και rulesets ενός πελάτη από το αρχείο του σελιδοδείκτη (βλ. apps/web/src/lib/myclaimExport.ts).
+ * Εισαγωγή rules, workflows και rulesets ενός πελάτη από το αρχείο του σελιδοδείκτη (βλ. apps/web/src/lib/myclaimExport.ts).
  * Ταίριασμα με το myclaimId. Δεν σβήνει ποτέ τίποτα: ό,τι λείπει από το αρχείο μένει όπως είναι.
  */
 @Injectable()
@@ -36,9 +38,9 @@ export class MyclaimImportService {
   constructor(@InjectDb() private db: DB, private changes: ChangeLogService, private rulesSvc: RulesService) {}
 
   /** Τι θα άλλαζε. Δεν γράφει τίποτα. */
-  async preview(buffer: Buffer, customerNumber: string) {
+  async preview(buffer: Buffer, dto: PreviewMyclaimDto) {
     const file = parseMyclaimFile(buffer);
-    const { items, rulesetItems, token } = await this.plan(this.db, file, customerNumber);
+    const { items, rulesetItems, workflowItems, choices, token } = await this.plan(this.db, file, dto);
     return {
       token,
       exportedAt: file.exportedAt,
@@ -47,6 +49,12 @@ export class MyclaimImportService {
         myclaimId: i.rule.myclaimId, name: i.rule.name, active: i.rule.active, status: i.status, ruleId: i.existing?.id ?? null,
         actionCount: i.rule.actions.length, changes: i.changes, notes: i.notes,
       })),
+      workflows: workflowItems.map((i) => ({
+        myclaimId: i.workflow.myclaimId, name: i.workflow.name, active: true, status: i.status, target: i.target, fixed: i.fixed,
+        statusCount: i.workflow.statuses.length, transitionCount: i.workflow.transitions.length, changes: i.changes, notes: i.notes,
+      })),
+      /** τα workflows του πελάτη, για την επιλογή «ενημέρωση του…» */
+      workflowChoices: choices,
       rulesets: rulesetItems.map((i) => ({
         myclaimId: i.ruleset.myclaimId, name: i.ruleset.name, active: i.ruleset.active, status: i.status, rulesetId: i.existing?.id ?? null,
         ruleCount: i.ruleset.ruleIds.length, needs: i.needs, changes: i.changes, notes: i.notes,
@@ -60,19 +68,24 @@ export class MyclaimImportService {
     const ids = (s?: string) => new Set((s ?? '').split(',').filter(Boolean));
     const selected = ids(dto.selected);
     const selectedRulesets = ids(dto.selectedRulesets);
-    if (!selected.size && !selectedRulesets.size) throw new BadRequestException('Invalid selection');
+    const selectedWorkflows = ids(dto.selectedWorkflows);
+    if (!selected.size && !selectedRulesets.size && !selectedWorkflows.size) throw new BadRequestException('Invalid selection');
     const { reason } = dto;
     return this.db.transaction(async (tx) => {
       // μία εισαγωγή τη φορά· τα υπάρχοντα rules κλειδώνουν ώστε να μην μπει άλλη έκδοση στο μεταξύ
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('myclaim-import'))`);
-      for (const [table, list] of [[rules, file.rules], [rulesets, file.rulesets]] as const) {
+      for (const [table, list] of [[rules, file.rules], [rulesets, file.rulesets], [workflows, file.workflows]] as const) {
         if (list.length) await tx.select({ id: table.id }).from(table).where(inArray(table.myclaimId, list.map((r) => r.myclaimId))).orderBy(table.id).for('update');
       }
 
-      const { items, rulesetItems, token, customer } = await this.plan(tx, file, dto.customerNumber);
+      const { items, rulesetItems, workflowItems, token, customer } = await this.plan(tx, file, { ...dto, selectedWorkflows: dto.selectedWorkflows ?? '' });
       if (token !== dto.token) throw new ConflictException('Rules changed since the preview');
       const todo = items.filter((i) => selected.has(i.rule.myclaimId));
       if (todo.length !== selected.size || todo.some((i) => i.status === 'same' || i.status === 'error')) {
+        throw new BadRequestException('Invalid selection');
+      }
+      const workflowsTodo = workflowItems.filter((i) => selectedWorkflows.has(i.workflow.myclaimId));
+      if (workflowsTodo.length !== selectedWorkflows.size || workflowsTodo.some((i) => i.status === 'same' || i.status === 'error')) {
         throw new BadRequestException('Invalid selection');
       }
       const rulesetsTodo = rulesetItems.filter((i) => selectedRulesets.has(i.ruleset.myclaimId));
@@ -84,15 +97,22 @@ export class MyclaimImportService {
       if (without) throw new BadRequestException(`Το ruleset «${without.ruleset.name}» χρειάζεται rules που δεν έχουν επιλεγεί.`);
 
       const result = { created: 0, updated: 0 };
+      // πρώτα οι γραμμές των νέων rules, ώστε ένα «Apply Rule» να δείχνει και σε rule που μπαίνει τώρα
+      const created = new Map<string, number>();
+      for (const i of todo.filter((x) => !x.existing)) {
+        const [r] = await tx.insert(rules)
+          .values({ name: i.rule.name, myclaimId: i.rule.myclaimId, source: 'sync', extra: i.extra }).returning({ id: rules.id });
+        created.set(i.rule.myclaimId, r.id);
+      }
       for (const i of todo) {
         const log = (entityId: number, action: string) => this.changes.log({ entityType: 'Rule', entityId, action, reason, author }, tx);
-        const version = { ...i.content!, reason, author, source: 'sync' as const };
+        const content = linkNewRules(i, created, file.rules);
+        const version = { ...content, reason, author, source: 'sync' as const };
         if (!i.existing) {
-          const [r] = await tx.insert(rules)
-            .values({ name: i.rule.name, myclaimId: i.rule.myclaimId, source: 'sync', extra: i.extra }).returning({ id: rules.id });
-          await tx.insert(ruleCustomers).values({ ruleId: r.id, customerId: customer.id });
-          await tx.insert(ruleVersions).values({ ruleId: r.id, version: 1, ...version });
-          await log(r.id, 'create');
+          const id = created.get(i.rule.myclaimId)!;
+          await tx.insert(ruleCustomers).values({ ruleId: id, customerId: customer.id });
+          await tx.insert(ruleVersions).values({ ruleId: id, version: 1, ...version });
+          await log(id, 'create');
           result.created++;
           continue;
         }
@@ -100,14 +120,20 @@ export class MyclaimImportService {
         await tx.update(rules).set({ name: i.rule.name, source: 'sync', extra: i.extra, updatedAt: new Date() }).where(eq(rules.id, id));
         if (i.newLink) await tx.insert(ruleCustomers).values({ ruleId: id, customerId: customer.id });
         if (i.newMeta || i.newLink) await log(id, 'update');
-        if (i.newVersion) {
+        if (i.newVersion || content !== i.content) {
           await tx.insert(ruleVersions).values({ ruleId: id, version: i.existing.version + 1, ...version });
           await log(id, `version ${i.existing.version + 1}`);
         }
         result.updated++;
       }
+      for (const i of workflowsTodo) {
+        const id = await applyWorkflow(tx, i, customer.id);
+        await this.changes.log({ entityType: 'Workflow', entityId: id, action: i.target ? 'import myclaim' : 'create', reason, author }, tx);
+        result[i.target ? 'updated' : 'created']++;
+      }
+      const steps = rulesetsTodo.length ? await realSteps(tx, customer.id) : [];
       for (const i of rulesetsTodo) {
-        const id = await applyRuleset(tx, i, customer.id);
+        const id = await applyRuleset(tx, i, customer.id, steps);
         await this.changes.log({ entityType: 'Ruleset', entityId: id, action: i.existing ? 'update' : 'create', reason, author }, tx);
         result[i.existing ? 'updated' : 'created']++;
       }
@@ -115,7 +141,8 @@ export class MyclaimImportService {
     });
   }
 
-  private async plan(db: Reader, file: ReturnType<typeof parseMyclaimFile>, customerNumber: string) {
+  private async plan(db: Reader, file: ReturnType<typeof parseMyclaimFile>, dto: PreviewMyclaimDto) {
+    const { customerNumber } = dto;
     const [customer] = await db.select({ id: customers.id }).from(customers).where(eq(customers.customerNumber, customerNumber));
     if (!customer) throw new NotFoundException(`Customer ${customerNumber} not found`);
     // ο αριθμός γράφεται στο αρχείο την ώρα της εξαγωγής: πιάνει το λάθος αρχείο σε λάθος πελάτη
@@ -138,6 +165,11 @@ export class MyclaimImportService {
       .innerJoin(ruleCustomers, and(eq(ruleCustomers.ruleId, rules.id), eq(ruleCustomers.customerId, customer.id)))
       .where(isNull(rules.myclaimId)).orderBy(rules.id);
     const key = (s: string) => s.trim().toLocaleLowerCase('el');
+    // τα rules που καλεί ένα «Apply Rule», με το myClaim id τους: όσα υπάρχουν ήδη στο portal γίνονται link
+    const refIds = [...new Set(file.rules.flatMap((r) => Object.values(r.ruleRefs)))];
+    const refRows = refIds.length ? await db.select({ id: rules.id, myclaimId: rules.myclaimId }).from(rules).where(inArray(rules.myclaimId, refIds)) : [];
+    const portalIds = new Map(refRows.map((r) => [r.myclaimId!, r.id]));
+    const inFile = new Set(file.rules.map((r) => r.myclaimId));
 
     const items: PlanItem[] = [];
     for (const rule of file.rules) {
@@ -158,8 +190,13 @@ export class MyclaimImportService {
       const descriptions = new Map((v?.actions ?? []).map((a) => [a.id, a.description]));
       item.content = await this.rulesSvc.normalize({
         code: v?.code, triggerCondition: rule.triggerCondition,
-        actions: rule.actions.map((a) => ({ ...a, description: descriptions.get(a.id) })),
+        actions: rule.actions.map((a) => ({ ...withTarget(a, rule.ruleRefs[a.id], portalIds), description: descriptions.get(a.id) })),
       });
+      const later = [...new Set(Object.values(rule.ruleRefs).filter((ref) => !portalIds.has(ref) && inFile.has(ref)))];
+      if (later.length) {
+        const names = later.map((ref) => `«${file.rules.find((r) => r.myclaimId === ref)!.name}»`).join(', ');
+        item.notes.push(`Το «Apply Rule» δείχνει σε ${names}, που δεν υπάρχει ακόμη στο portal· θα γίνει link αν το εισαγάγεις μαζί.`);
+      }
       if (!old) {
         const twin = manual.find((m) => key(m.name) === key(rule.name));
         if (twin) item.notes.push(`Υπάρχει ήδη rule με το ίδιο όνομα χωρίς myClaim ID (#${twin.id}). Για να ενημερωθεί εκείνο, βάλε του πρώτα myClaim ID ${rule.myclaimId}.`);
@@ -182,8 +219,42 @@ export class MyclaimImportService {
       if (item.newVersion && v?.source === 'manual') item.notes.push(`Η v${v.version} γράφτηκε στο portal· θα μείνει στο ιστορικό.`);
     }
     const importable = new Map(items.filter((i) => i.status === 'new').map((i) => [i.rule.myclaimId, i.rule.name]));
-    const rulesetItems = await planRulesets(db, file.rulesets, customer.id, importable);
-    const token = createHash('sha256').update(stable([customer.id, items, rulesetItems])).digest('hex');
-    return { items, rulesetItems, token, customer };
+    // «5521:12,100:new» -> σε ποιο workflow του πελάτη πάει κάθε workflow του myClaim
+    const targets: WorkflowTargets = new Map((dto.workflowTargets ?? '').split(',').filter(Boolean).map((t) => {
+      const [id, to] = t.split(':');
+      return [id, to === 'new' ? 'new' : Number(to)] as const;
+    }));
+    // χωρίς επιλογή (πρώτη προεπισκόπηση) = όλα
+    const selected = dto.selectedWorkflows === undefined ? null : new Set(dto.selectedWorkflows.split(',').filter(Boolean));
+    const { items: workflowItems, steps, choices } = await planWorkflows(db, file.workflows, customer.id, targets, selected);
+    const rulesetItems = await planRulesets(db, file.rulesets, customer.id, importable, steps);
+    const token = createHash('sha256').update(stable([customer.id, items, workflowItems, rulesetItems])).digest('hex');
+    return { items, rulesetItems, workflowItems, choices, token, customer };
   }
 }
+
+/** «Apply Rule» προς rule του portal = κάρτα με link· αλλιώς κείμενο με το όνομα, για να μην εμφανίζεται «δεν έχει επιλεγεί rule». */
+function withTarget(a: RuleAction, ref: string | undefined, portalIds: Map<string, number>): RuleAction {
+  if (!ref) return a;
+  const id = portalIds.get(ref);
+  if (id) return { ...a, targetRuleId: id };
+  const { targetRuleName, ...rest } = a;
+  return { ...rest, layout: 'text', content: `«${targetRuleName}» (myClaim rule ${ref}) — δεν υπάρχει ακόμη στο portal` };
+}
+
+/** Στην εφαρμογή: τα «Apply Rule» προς rules που μόλις μπήκαν γίνονται link. Αν δεν αλλάζει τίποτα, επιστρέφει το ίδιο αντικείμενο. */
+function linkNewRules(i: PlanItem, created: Map<string, number>, fileRules: MappedRule[]): VersionContent {
+  const content = i.content!;
+  if (!content.actions?.some((a) => created.has(i.rule.ruleRefs[a.id] ?? ''))) return content;
+  return {
+    ...content,
+    actions: content.actions.map((a) => {
+      const id = created.get(i.rule.ruleRefs[a.id] ?? '');
+      if (!id) return a;
+      const { content: _text, ...rest } = a;
+      const name = fileRules.find((r) => r.myclaimId === i.rule.ruleRefs[a.id])!.name;
+      return { ...rest, layout: 'rule_ref', targetRuleId: id, targetRuleName: name };
+    }),
+  };
+}
+

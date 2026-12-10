@@ -417,3 +417,59 @@ export function DeleteStepSheet({
     </Sheet>
   );
 }
+
+/** Διαγραφή workflow. Για επιβεβαίωση ζητάει να γραφτεί το όνομά του. Τα rulesets / rules μένουν. */
+export function DeleteWorkflowSheet({
+  workflow,
+  transitions,
+  backTo,
+  onClose,
+}: {
+  workflow: Pick<WorkflowDetail, 'id' | 'name' | 'steps' | 'customers'>;
+  transitions: number;
+  backTo: string;
+  onClose: () => void;
+}) {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const [confirm, setConfirm] = useState('');
+  const [reason, setReason] = useState('');
+  const m = useMutation({
+    mutationFn: () => api(`/workflows/${workflow.id}`, { method: 'DELETE', body: { reason: reason.trim() } }),
+    onSuccess: () => {
+      navigate(backTo, { replace: true });
+      onClose();
+      // το workflow φαίνεται σε πελάτες, rulesets, λίστες και ιστορικό: ανανεώνονται όλα εκτός από το ίδιο
+      // (δεν υπάρχει πια· η cache του φεύγει μόνη της, ενώ αν τη σβήναμε εδώ η σελίδα θα το ξαναζητούσε)
+      qc.invalidateQueries({ predicate: (q) => !(q.queryKey[0] === 'workflow' && q.queryKey[1] === workflow.id) });
+    },
+  });
+  const steps = workflow.steps.length;
+  const customers = workflow.customers.length;
+  return (
+    <Sheet
+      title={`Διαγραφή «${workflow.name}»;`}
+      onClose={onClose}
+      onSubmit={() => m.mutate()}
+      submitLabel="Διαγραφή"
+      submitVariant="danger"
+      submitDisabled={confirm.trim() !== workflow.name.trim() || !reason.trim()}
+      busy={m.isPending}
+      error={m.error}
+    >
+      <p className="sheet-note sheet-note-warn">
+        Σβήνονται {steps === 1 ? 'το 1 βήμα' : `τα ${steps} βήματα`} και {transitions === 1 ? 'η 1 μετάβαση' : `οι ${transitions} μεταβάσεις`}
+        {customers > 0 && <>, και αποσυνδέεται από {customers === 1 ? '1 πελάτη' : `${customers} πελάτες`}</>}. Δεν αναιρείται.
+      </p>
+      <p className="sheet-note">
+        Τα rulesets και τα rules δεν σβήνονται· απλώς δεν συνδέονται πια με τα βήματά του. Το ιστορικό αλλαγών παραμένει.
+      </p>
+      <Field label="Γράψε το όνομα του workflow για επιβεβαίωση" htmlFor="wf-del-name">
+        <input id="wf-del-name" className="input" autoComplete="off" value={confirm} onChange={(e) => setConfirm(e.target.value)} data-autofocus required />
+      </Field>
+      <Field label="Γιατί διαγράφεται;" htmlFor="wf-del-reason">
+        <input id="wf-del-reason" className="input" value={reason} onChange={(e) => setReason(e.target.value)} required />
+      </Field>
+    </Sheet>
+  );
+}

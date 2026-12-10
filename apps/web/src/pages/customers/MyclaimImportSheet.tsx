@@ -1,7 +1,7 @@
-import { useRef, useState, type ChangeEvent } from 'react';
+import { useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../../api/client';
-import type { CustomerRef, MyclaimImportItem, MyclaimImportPlan, MyclaimImportRuleset } from '../../api/types';
+import type { CustomerRef, MyclaimImportItem, MyclaimImportPlan, MyclaimImportRuleset, MyclaimImportWorkflow } from '../../api/types';
 import { Sheet } from '../../components/Sheet';
 import { Badge, Button, Field } from '../../components/ui';
 import { formatDateTime } from '../../lib/format';
@@ -17,8 +17,9 @@ const GROUPS: [string, MyclaimImportItem['status']][] = [
   ['χωρίς αλλαγές', 'same'],
 ];
 const ids = (items: MyclaimImportItem[]) => items.filter(canImport).map((i) => i.myclaimId);
+const targetsText = (t: Map<string, string>) => [...t].map(([id, to]) => `${id}:${to}`).join(',');
 
-/** Rules και rulesets του πελάτη από το αρχείο του σελιδοδείκτη: αρχείο → προεπισκόπηση (δεν γράφει τίποτα) → επιλογή → εισαγωγή. */
+/** Rules, workflows και rulesets του πελάτη από το αρχείο του σελιδοδείκτη: αρχείο → προεπισκόπηση (δεν γράφει τίποτα) → επιλογή → εισαγωγή. */
 export function MyclaimImportSheet({ customer, onClose }: { customer: CustomerRef; onClose: () => void }) {
   const qc = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -26,6 +27,10 @@ export function MyclaimImportSheet({ customer, onClose }: { customer: CustomerRe
   const [plan, setPlan] = useState<MyclaimImportPlan | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [selectedRulesets, setSelectedRulesets] = useState<Set<string>>(new Set());
+  // workflows: ποια περνούν και πού (υπάρχον workflow του πελάτη ή «new»). Κάθε αλλαγή ξαναφέρνει προεπισκόπηση,
+  // γιατί από αυτά εξαρτάται με ποια statuses θα συνδεθούν τα rulesets.
+  const [selectedWorkflows, setSelectedWorkflows] = useState<Set<string>>(new Set());
+  const [targets, setTargets] = useState<Map<string, string>>(new Map());
   const [reason, setReason] = useState('Εισαγωγή από myClaim');
   const [fileError, setFileError] = useState<string | null>(null);
 
@@ -36,18 +41,30 @@ export function MyclaimImportSheet({ customer, onClose }: { customer: CustomerRe
     return body;
   };
   const preview = useMutation({
-    mutationFn: (f: File) => api<MyclaimImportPlan>('/rules/myclaim-import/preview', { method: 'POST', body: form(f) }),
-    onSuccess: (p) => {
+    mutationFn: (v: { f: File; workflows?: Set<string>; targets?: Map<string, string> }) =>
+      api<MyclaimImportPlan>('/rules/myclaim-import/preview', {
+        method: 'POST',
+        body: form(v.f, v.workflows ? { selectedWorkflows: [...v.workflows].join(','), workflowTargets: targetsText(v.targets!) } : {}),
+      }),
+    onSuccess: (p, v) => {
+      // πρώτη προεπισκόπηση: όλα επιλεγμένα· μετά κρατάμε τις επιλογές, όσες ισχύουν ακόμα
+      const keep = (all: string[], old: Set<string>) => new Set(v.workflows ? all.filter((id) => old.has(id)) : all);
       setPlan(p);
-      setSelected(new Set(ids(p.items)));
-      setSelectedRulesets(new Set(ids(p.rulesets)));
+      setSelected(keep(ids(p.items), selected));
+      setSelectedRulesets(keep(ids(p.rulesets), selectedRulesets));
+      setSelectedWorkflows(keep(ids(p.workflows), selectedWorkflows));
+      setTargets(new Map(p.workflows.map((w) => [w.myclaimId, w.target ? String(w.target.id) : 'new'])));
     },
   });
   const apply = useMutation({
     mutationFn: () =>
       api<{ created: number; updated: number }>('/rules/myclaim-import', {
         method: 'POST',
-        body: form(file!, { token: plan!.token, selected: [...selected].join(','), selectedRulesets: [...selectedRulesets].join(','), reason: reason.trim() }),
+        body: form(file!, { token: plan!.token, selected: [...selected].join(','), selectedRulesets: [...selectedRulesets].join(','),
+          selectedWorkflows: [...selectedWorkflows].join(','),
+          workflowTargets: targetsText(targets),
+          reason: reason.trim(),
+        }),
       }),
     onSuccess: () => {
       for (const key of ['customer', 'rule', 'rules', 'changelog', 'ruleset', 'rulesets', 'workflow', 'workflows']) qc.invalidateQueries({ queryKey: [key] });
@@ -69,7 +86,7 @@ export function MyclaimImportSheet({ customer, onClose }: { customer: CustomerRe
     apply.reset();
     if (f.size > MAX_BYTES) return setFileError('Το αρχείο ξεπερνά τα 5MB.');
     setFile(f);
-    preview.mutate(f);
+    preview.mutate({ f });
   };
   // ένα ruleset δεν περνά χωρίς τα νέα rules του: η επιλογή του τα φέρνει μαζί, και αν βγει ένα rule βγαίνει και το ruleset
   const toggleRule = (id: string) => {
@@ -89,9 +106,28 @@ export function MyclaimImportSheet({ customer, onClose }: { customer: CustomerRe
     setSelectedRulesets(next);
   };
 
-  const available = plan ? ids(plan.items).length + ids(plan.rulesets).length : 0;
-  const count = selected.size + selectedRulesets.size;
-  const list = <T extends MyclaimImportItem>(kind: string, items: T[], chosen: Set<string>, toggle: (i: T) => void, size: (i: T) => string) =>
+  const rerun = (workflows: Set<string>, next: Map<string, string>) => {
+    setSelectedWorkflows(workflows);
+    setTargets(next);
+    preview.mutate({ f: file!, workflows, targets: next });
+  };
+  const toggleWorkflow = (w: MyclaimImportWorkflow) => {
+    const next = new Set(selectedWorkflows);
+    if (!next.delete(w.myclaimId)) next.add(w.myclaimId);
+    rerun(next, targets);
+  };
+  const retarget = (w: MyclaimImportWorkflow, to: string) => rerun(selectedWorkflows, new Map(targets).set(w.myclaimId, to));
+
+  const available = plan ? ids(plan.items).length + ids(plan.rulesets).length + ids(plan.workflows).length : 0;
+  const count = selected.size + selectedRulesets.size + selectedWorkflows.size;
+  const list = <T extends MyclaimImportItem>(
+    kind: string,
+    items: T[],
+    chosen: Set<string>,
+    toggle: (i: T) => void,
+    size: (i: T) => string,
+    extra?: (i: T) => ReactNode,
+  ) =>
     GROUPS.map(([title, status]) => {
       const group = items.filter((i) => i.status === status);
       if (!group.length) return null;
@@ -103,10 +139,13 @@ export function MyclaimImportSheet({ customer, onClose }: { customer: CustomerRe
           <div className="mc-items">
             {group.map((i) => (
               <label key={i.myclaimId} className="check-row">
-                {canImport(i) && <input type="checkbox" checked={chosen.has(i.myclaimId)} onChange={() => toggle(i)} />}
+                {canImport(i) && (
+                  <input type="checkbox" checked={chosen.has(i.myclaimId)} disabled={preview.isPending} onChange={() => toggle(i)} />
+                )}
                 <span>
                   {i.name || i.myclaimId} {!i.active && <Badge>ανενεργό</Badge>}
                   <span className="field-hint mc-detail">{[`myClaim ${i.myclaimId}`, size(i), ...i.changes].join(' · ')}</span>
+                  {extra?.(i)}
                   {i.notes.map((n, k) => (
                     <span key={k} className="field-hint mc-detail mc-note">
                       {n}
@@ -125,7 +164,7 @@ export function MyclaimImportSheet({ customer, onClose }: { customer: CustomerRe
       title={`Εισαγωγή από myClaim: ${customer.name}`}
       size="lg"
       onClose={onClose}
-      onSubmit={() => (plan ? apply.mutate() : file && preview.mutate(file))}
+      onSubmit={() => (plan ? apply.mutate() : file && preview.mutate({ f: file }))}
       submitLabel={plan ? `Εισαγωγή (${count})` : 'Προεπισκόπηση'}
       submitDisabled={plan ? !count || !reason.trim() : !file}
       busy={preview.isPending || apply.isPending}
@@ -182,15 +221,45 @@ export function MyclaimImportSheet({ customer, onClose }: { customer: CustomerRe
               <input
                 type="checkbox"
                 checked={count === available}
+                disabled={preview.isPending}
                 onChange={(e) => {
                   setSelected(new Set(e.target.checked ? ids(plan.items) : []));
                   setSelectedRulesets(new Set(e.target.checked ? ids(plan.rulesets) : []));
+                  rerun(new Set(e.target.checked ? ids(plan.workflows) : []), targets);
                 }}
               />
               <span>Επιλογή όλων</span>
             </label>
           )}
           <div className="wf-import-plan" aria-live="polite">
+            {list(
+              'Workflows',
+              plan.workflows,
+              selectedWorkflows,
+              toggleWorkflow,
+              (w) => `${w.statusCount} statuses · ${w.transitionCount === 1 ? '1 μετάβαση' : `${w.transitionCount} μεταβάσεις`}`,
+              (w) =>
+                w.fixed ? (
+                  <span className="field-hint mc-detail">Ενημερώνει το «{w.target?.name}»</span>
+                ) : (
+                  <select
+                    className="input mc-target"
+                    aria-label={`Πού πάει το ${w.name}`}
+                    value={targets.get(w.myclaimId) ?? 'new'}
+                    disabled={preview.isPending}
+                    onChange={(e) => retarget(w, e.target.value)}
+                  >
+                    <option value="new">Νέο workflow «{w.name}»</option>
+                    {plan.workflowChoices
+                      .filter((c) => !c.myclaimId)
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          Ενημέρωση του «{c.name}»
+                        </option>
+                      ))}
+                  </select>
+                ),
+            )}
             {list('Rulesets', plan.rulesets, selectedRulesets, toggleRuleset, (r) => (r.ruleCount === 1 ? '1 rule' : `${r.ruleCount} rules`))}
             {list('Rules', plan.items, selected, (r) => toggleRule(r.myclaimId), (r) => (r.actionCount === 1 ? '1 ενέργεια' : `${r.actionCount} ενέργειες`))}
             {!available && <p className="sheet-note">Το αρχείο δεν προσθέτει ούτε αλλάζει κάτι.</p>}

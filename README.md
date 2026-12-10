@@ -36,15 +36,16 @@
 - Οι εκδόσεις μένουν αμετάβλητες (trigger στη βάση, όπως πάντα).
 - **Αλυσίδα εκτέλεσης:** στη σελίδα κάθε rule, μπάρα «Καλείται από · [rule] · Καλεί», από τα Apply Rule της **νεότερης** έκδοσης κάθε rule (υπολογίζεται on-the-fly· `GET /rules/:id` -> `calls`, `calledBy`). Μετράνε και τα Apply Rule του FAIL· όσα rules συνδέονται μόνο από FAIL έχουν ένδειξη `FAIL` (`calls` / `calledBy` -> `branches`).
 
-### Rules και rulesets από το myClaim (δοκιμαστικό)
-Στον πελάτη, tab Rules ή Rulesets -> «Εισαγωγή από myClaim» (editors/admins). Ένας πελάτης τη φορά, χωρίς workflows.
+### Rules, workflows και rulesets από το myClaim (δοκιμαστικό)
+Στον πελάτη, tab Rules ή Rulesets -> «Εισαγωγή από myClaim» (editors/admins). Ένας πελάτης τη φορά.
 
-1. Ο σελιδοδείκτης «Εξαγωγή από myClaim» τρέχει στη σελίδα του myClaim με τη συνεδρία που είναι ήδη ανοιχτή. Μόνο διαβάζει (`ListRules`, `GetRule`, `ListRuleSets`, `GetRuleSet`, `ListCustomStatuses`) και κατεβάζει ένα `.json`. Δεν κάνει login και δεν διαβάζει ή κρατά token/cookie: οι κλήσεις περνούν από το jQuery της σελίδας.
+1. Ο σελιδοδείκτης «Εξαγωγή από myClaim» τρέχει στη σελίδα του myClaim με τη συνεδρία που είναι ήδη ανοιχτή. Μόνο διαβάζει (`ListRules`, `GetRule`, `ListRuleSets`, `GetRuleSet`, `ListCustomStatuses`, `GetStatus`) και κατεβάζει ένα `.json`. Δεν κάνει login και δεν διαβάζει ή κρατά token/cookie: οι κλήσεις περνούν από το jQuery της σελίδας.
 2. Το αρχείο ανεβαίνει στο portal -> προεπισκόπηση -> επιλογή -> εισαγωγή (όλα μαζί ή τίποτα).
 
 - Ταίριασμα με το `myclaimId`: νέο rule, νέα έκδοση αν άλλαξε κάτι, τίποτα αν είναι ίδιο. Ό,τι λείπει από το αρχείο δεν σβήνεται. Οι περιγραφές ενεργειών που γράφτηκαν στο portal μένουν.
 - `CallUrlStrategy` -> «Call Up URL»· `SetStatus` -> «Change Status» με το όνομα του status· κάθε άλλη ενέργεια -> κάρτα κώδικα με τις παραμέτρους της σε JSON. Η μέθοδος HTTP φαίνεται με τον κωδικό του myClaim (π.χ. `myClaim #2`). Τα υπόλοιπα στοιχεία (uuid, ενεργό, κατηγορίες, επιλογές ενεργειών) πάνε στο `rules.extra.myclaim`.
 - **Rulesets** (`rulesets.myclaimId`, `rulesets.extra.myclaim`): περνούν τα πεδία της φόρμας «Set of rules» και τα rules με τη σειρά τους. Ένα ruleset δεν περνά αν λείπει κάποιο rule του. Η περιγραφή δεν αλλάζει. **Statuses:** τα ονόματα φαίνονται στη σελίδα του ruleset («Στο myClaim»). Αν ισχύει σε όλα τα workflows, συνδέεται με τα βήματα των workflows του πελάτη που έχουν το ίδιο όνομα (χωρίς τόνους/πεζά/κεφαλαία). Συνδέσεις που έγιναν με το χέρι μένουν· βγαίνει μόνο ό,τι αφαιρέθηκε στο myClaim. Τα έτοιμα statuses του myClaim (π.χ. «Έκλεισε») δεν είναι στη λίστα και φαίνονται με τον αριθμό τους. Τιμές χωρίς γνωστή ετικέτα μένουν όπως τις γράφει το myClaim (`LABELS` στο `myclaim-map.ts`).
+- **Workflows** (`workflows.myclaimId`, `workflow_steps.myclaimId`): χτίζονται από τα `parents` / `children` κάθε status (`GetStatus`), που λένε ανά workflow από πού έρχεται και πού πάει, με ρόλους (`INSURANCE` -> Ασφαλιστική, `EXPERT` -> Πραγματογνώμονας, `REPAIRER` -> Συνεργείο, οι άλλοι όπως είναι). Τα ονόματα των workflows έρχονται από τη λίστα «Επεξεργασία τρέχοντος workflow» της σελίδας ενός status: πρέπει να έχει ανοίξει πριν τον σελιδοδείκτη, αλλιώς «myClaim workflow 5521». Στην προεπισκόπηση κάθε workflow πάει σε νέο ή σε υπάρχον workflow του πελάτη· μετά την πρώτη εισαγωγή πάει πάντα στο ίδιο. Τα statuses ταιριάζουν με τον αριθμό, αλλιώς με το όνομα, και κρατούν θέση, χρώμα, σημειώσεις. Τίποτα δεν σβήνεται. Τα rulesets συνδέονται με τα βήματα με τον αριθμό του status (και με το όνομα όσα βήματα δεν έχουν αριθμό).
 - Αν αλλάξει ο κώδικας του σελιδοδείκτη, πρέπει να τον ξανασύρει κάθε χρήστης.
 - **Κωδικοί και κλειδιά περνούν όπως είναι** (εσωτερική χρήση): τα βλέπει κάθε χρήστης του portal, και οι εκδόσεις δεν σβήνονται. Το `.json` της εξαγωγής τα περιέχει κι αυτό: σβήσ' το μετά την εισαγωγή.
 - Χρησιμοποιεί εσωτερικές κλήσεις του myClaim, που μπορεί να αλλάξουν χωρίς προειδοποίηση.
@@ -201,13 +202,14 @@ npm run web
 - `GET /rules?search=&customerId=&environmentId=&page=&pageSize=`
 - `GET /rules/:id` -> με την τρέχουσα έκδοση κώδικα, πελάτες, περιβάλλοντα, rulesets
 - `POST /rules/:id/versions` -> **νέα έκδοση (η κύρια ενέργεια)**: `code`, `triggerCondition`, `actions[]`, `reason`
-- `POST /rules/myclaim-import/preview` (multipart: `file`, `customerNumber`) -> τι θα άλλαζε · `POST /rules/myclaim-import` (+ `token`, `selected` / `selectedRulesets` = myClaim ids με κόμμα, `reason`) -> `{ created, updated }`· `409` αν άλλαξε κάτι μετά την προεπισκόπηση
+- `POST /rules/myclaim-import/preview` (multipart: `file`, `customerNumber`) -> τι θα άλλαζε · `POST /rules/myclaim-import` (+ `token`, `selected` / `selectedRulesets` / `selectedWorkflows` = myClaim ids με κόμμα, `workflowTargets` = `5521:12,100:new`, `reason`) -> `{ created, updated }`· `409` αν άλλαξε κάτι μετά την προεπισκόπηση
 - `GET /action-types?search=`, `POST /action-types` (`{ name, layout }`, editors/admins)
 - `GET /rules/:id/versions`, `GET /rules/:id/versions/:n`
 - `GET /workflows/:id/graph` -> βήματα, μεταβάσεις και rulesets/rules ανά βήμα (για τον γράφο)
 - `POST /workflows/:id/steps`, `POST /workflows/:id/transitions`
 - `PATCH /workflows/:id/transitions/:transitionId` -> ρόλοι μετάβασης (`roles`, `reason`)
 - `POST /workflows/import/preview` (`markdown`, προαιρετικά `workflowId`) -> τι θα άλλαζε, χωρίς αποθήκευση · `POST /workflows/import` (+ `reason`, `deleteMissing`, `customerIds` για νέο, `token` της προεπισκόπησης για ενημέρωση· `409` αν το workflow άλλαξε στο μεταξύ) · `GET /workflows/:id/markdown` -> εξαγωγή
+- `DELETE /workflows/:id` (`reason`) -> διαγραφή workflow μαζί με βήματα και μεταβάσεις· τα rulesets/rules μένουν, το ιστορικό μένει· όχι για workflow αιτήματος (`400`, σβήνεται με το αίτημα)
 - `DELETE /workflows/:id/steps/:stepId` -> διαγραφή βήματος · `shape` (`terminal|process|decision|null`) και `color` (`blue|green|orange|red|purple|gray|null`) στο `POST`/`PATCH` βήματος, χωρίς `reason`
 - `PUT /workflows/:id/layout` (`{ positions: [{ stepId, x, y }] }`) · `DELETE /workflows/:id/layout` -> θέσεις βημάτων στο διάγραμμα (το `GET /workflows/:id/graph` δίνει `x`, `y` ή `null`)
 - `GET|POST /customers/:customerNumber/requests` (POST: `title`, `body`, προαιρετικά `status`, `workflowName`) · `status`: `todo|in_progress|on_hold|done`· `PATCH` μόνο με `status` δεν θέλει `reason` · `PATCH|DELETE /customer-requests/:id` · `POST /customer-requests/:id/workflow`

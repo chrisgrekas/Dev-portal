@@ -1,7 +1,8 @@
 // Τα rulesets της εισαγωγής από myClaim: σύγκριση με τη βάση και εγγραφή (μέσα στο transaction του MyclaimImportService).
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { DB } from '../db/client';
-import { customers, rulesetCustomers, rulesetRules, rulesets, rulesetSteps, rules, workflowCustomers, workflows, workflowSteps } from '../db/schema';
+import { customers, rulesetCustomers, rulesetRules, rulesets, rulesetSteps, rules } from '../db/schema';
+import type { VirtualStep } from './myclaim-workflows';
 import { nameKey } from '../workflows/workflow-markdown';
 import type { MappedRuleset, MyclaimStatus } from './myclaim-map';
 import { stable } from './rules.service';
@@ -17,9 +18,8 @@ export interface RulesetPlanItem {
   trigger: string | null;
   newRules: boolean;
   newLink: boolean;
-  /** βήματα workflow του πελάτη με το ίδιο όνομα με status του myClaim */
-  addSteps: number[];
-  removeSteps: number[];
+  /** για την εγγραφή: ό,τι υπήρχε από την προηγούμενη εισαγωγή (για να βγουν όσα αφαιρέθηκαν στο myClaim) */
+  before: MyclaimStatus[];
   extra: Extra;
   changes: string[];
   notes: string[];
@@ -32,8 +32,26 @@ const SETTING_LABEL = {
 } as const;
 const show = (v: string | boolean | null) => (v === null ? '—' : v === true ? 'Ναι' : v === false ? 'Όχι' : v);
 
-/** importable: νέα rules του ίδιου αρχείου που μπορούν να περάσουν (myClaim id -> όνομα). */
-export async function planRulesets(db: Pick<DB, 'select'>, list: MappedRuleset[], customerId: number, importable: Map<string, string>) {
+/**
+ * statuses του ruleset -> βήματα workflow του πελάτη: με τον αριθμό του myClaim, και με το όνομα όσα βήματα δεν έχουν αριθμό.
+ * Μόνο όταν ισχύει σε όλα τα workflows· αλλιώς δεν ξέρουμε σε ποια. Όσα συνδέθηκαν με το χέρι μένουν:
+ * βγαίνει μόνο ό,τι αφαιρέθηκε στο myClaim από την προηγούμενη εισαγωγή.
+ */
+export function stepLinks(rs: MappedRuleset, before: MyclaimStatus[], steps: VirtualStep[], linked: Set<number>) {
+  const is = (s: { id: string; name: string | null }, st: VirtualStep) =>
+    st.myclaimId ? st.myclaimId === s.id : s.name !== null && nameKey(s.name) === nameKey(st.name);
+  const add = rs.allWorkflows ? steps.filter((st) => (st.id === null || !linked.has(st.id)) && rs.statuses.some((s) => is(s, st))) : [];
+  const gone = before.filter((b) => !rs.statuses.some((s) => s.id === b.id));
+  const remove = steps.filter((st) => st.id !== null && linked.has(st.id) && gone.some((s) => is(s, st)) && !rs.statuses.some((s) => is(s, st)));
+  const unmatched = rs.statuses.filter((s) => !steps.some((st) => is(s, st)));
+  return { add, remove, unmatched };
+}
+
+/**
+ * importable: νέα rules του ίδιου αρχείου που μπορούν να περάσουν (myClaim id -> όνομα).
+ * steps: τα βήματα του πελάτη όπως θα είναι μετά την εισαγωγή των workflows.
+ */
+export async function planRulesets(db: Pick<DB, 'select'>, list: MappedRuleset[], customerId: number, importable: Map<string, string>, steps: VirtualStep[]) {
   if (!list.length) return [];
   const found = await db.select().from(rulesets).where(inArray(rulesets.myclaimId, list.map((r) => r.myclaimId)));
   const foundIds = found.map((r) => r.id);
@@ -54,11 +72,7 @@ export async function planRulesets(db: Pick<DB, 'select'>, list: MappedRuleset[]
     .innerJoin(rulesetCustomers, and(eq(rulesetCustomers.rulesetId, rulesets.id), eq(rulesetCustomers.customerId, customerId)))
     .where(isNull(rulesets.myclaimId)).orderBy(rulesets.id);
 
-  const steps = await db.select({ id: workflowSteps.id, name: workflowSteps.name, workflow: workflows.name }).from(workflowSteps)
-    .innerJoin(workflows, eq(workflows.id, workflowSteps.workflowId))
-    .innerJoin(workflowCustomers, and(eq(workflowCustomers.workflowId, workflows.id), eq(workflowCustomers.customerId, customerId)))
-    .orderBy(workflows.id, workflowSteps.order, workflowSteps.id);
-  const stepLinks = foundIds.length ? await db.select().from(rulesetSteps).where(inArray(rulesetSteps.rulesetId, foundIds)) : [];
+  const links2 = foundIds.length ? await db.select().from(rulesetSteps).where(inArray(rulesetSteps.rulesetId, foundIds)) : [];
 
   return list.map((rs): RulesetPlanItem => {
     const old = found.find((r) => r.myclaimId === rs.myclaimId);
@@ -69,7 +83,7 @@ export async function planRulesets(db: Pick<DB, 'select'>, list: MappedRuleset[]
       needs: rs.ruleIds.filter((id) => !known.has(id) && importable.has(id)),
       // χωρίς event στο myClaim μένει ό,τι έγραψε κάποιος στο portal, εκτός αν το είχε φέρει προηγούμενη εισαγωγή
       trigger: rs.event || (oldMyclaim?.events ? null : old?.trigger ?? null),
-      newRules: true, newLink: true, addSteps: [], removeSteps: [], extra: { ...oldExtra, myclaim: rs.extra }, changes: [], notes: [],
+      newRules: true, newLink: true, before: [], extra: { ...oldExtra, myclaim: rs.extra }, changes: [], notes: [],
     };
     const missing = rs.ruleIds.filter((id) => !known.has(id) && !importable.has(id));
     const error = rs.error ?? (missing.length ? `Λείπουν rules από το portal και από το αρχείο (myClaim ID): ${missing.join(', ')}` : null);
@@ -77,22 +91,15 @@ export async function planRulesets(db: Pick<DB, 'select'>, list: MappedRuleset[]
 
     if (item.needs.length) item.notes.push(`Περνούν μαζί τα rules: ${item.needs.map((id) => importable.get(id)).join(', ')}`);
 
-    // statuses -> βήματα workflow του πελάτη με το ίδιο όνομα. Μόνο όταν ισχύει σε όλα τα workflows· αλλιώς δεν ξέρουμε σε ποια.
-    const named = (s: { name: string | null }, st: { name: string }) => s.name !== null && nameKey(s.name) === nameKey(st.name);
-    const linked = new Set(stepLinks.filter((l) => l.rulesetId === old?.id).map((l) => l.stepId));
-    const add = rs.allWorkflows ? steps.filter((st) => !linked.has(st.id) && rs.statuses.some((s) => named(s, st))) : [];
-    // βγαίνει μόνο ό,τι αφαιρέθηκε στο myClaim από την προηγούμενη εισαγωγή· όσα συνδέθηκαν με το χέρι μένουν
-    const before = (Array.isArray(oldMyclaim?.statuses) ? oldMyclaim.statuses : []) as MyclaimStatus[];
-    const gone = before.filter((b) => typeof b.name === 'string' && !rs.statuses.some((s) => s.id === b.id));
-    const remove = steps.filter((st) => linked.has(st.id) && gone.some((s) => named(s, st)) && !rs.statuses.some((s) => named(s, st)));
-    item.addSteps = add.map((s) => s.id);
-    item.removeSteps = remove.map((s) => s.id);
-    const path = (l: typeof steps) => l.map((s) => `${s.workflow} › ${s.name}`).join(', ');
+    // οι πρώτες εισαγωγές είχαν μόνο αριθμούς
+    item.before = (Array.isArray(oldMyclaim?.statuses) ? oldMyclaim.statuses : []).filter((b): b is MyclaimStatus => typeof b === 'object' && b !== null);
+    const linked = new Set(links2.filter((l) => l.rulesetId === old?.id).map((l) => l.stepId));
+    const { add, remove, unmatched } = stepLinks(rs, item.before, steps, linked);
+    const path = (l: VirtualStep[]) => l.map((s) => `${s.workflow} › ${s.name}`).join(', ');
     if (rs.statuses.length) {
       const label = (s: MyclaimStatus) => s.name ?? `#${s.id}`;
       item.notes.push(`Statuses στο myClaim: ${rs.statuses.map(label).join(', ')}`);
       if (add.length) item.notes.push(`Συνδέεται με: ${path(add)}`);
-      const unmatched = rs.statuses.filter((s) => !steps.some((st) => named(s, st)));
       if (!rs.allWorkflows) item.notes.push('Δεν ισχύει σε όλα τα workflows: η σύνδεση με statuses γίνεται με το χέρι.');
       else if (unmatched.length) item.notes.push(`Δεν υπάρχουν σε workflow του πελάτη: ${unmatched.map(label).join(', ')}`);
     }
@@ -128,7 +135,8 @@ export async function planRulesets(db: Pick<DB, 'select'>, list: MappedRuleset[]
 }
 
 /** Γράφει ένα ruleset. Τα rules του υπάρχουν ήδη. Η περιγραφή δεν αλλάζει. */
-export async function applyRuleset(tx: Pick<DB, 'select' | 'insert' | 'update' | 'delete'>, i: RulesetPlanItem, customerId: number) {
+/** steps: τα βήματα του πελάτη στη βάση, αφού γράφτηκαν τα workflows. */
+export async function applyRuleset(tx: Pick<DB, 'select' | 'insert' | 'update' | 'delete'>, i: RulesetPlanItem, customerId: number, steps: VirtualStep[]) {
   const { ruleset: rs } = i;
   const values = { name: rs.name, ...rs.settings, trigger: i.trigger, extra: i.extra };
   let id: number;
@@ -139,8 +147,10 @@ export async function applyRuleset(tx: Pick<DB, 'select' | 'insert' | 'update' |
     [{ id }] = await tx.insert(rulesets).values({ ...values, myclaimId: rs.myclaimId }).returning({ id: rulesets.id });
   }
   if (i.newLink) await tx.insert(rulesetCustomers).values({ rulesetId: id, customerId });
-  if (i.addSteps.length) await tx.insert(rulesetSteps).values(i.addSteps.map((stepId) => ({ rulesetId: id, stepId })));
-  if (i.removeSteps.length) await tx.delete(rulesetSteps).where(and(eq(rulesetSteps.rulesetId, id), inArray(rulesetSteps.stepId, i.removeSteps)));
+  const linked = new Set((await tx.select({ stepId: rulesetSteps.stepId }).from(rulesetSteps).where(eq(rulesetSteps.rulesetId, id))).map((l) => l.stepId));
+  const { add, remove } = stepLinks(rs, i.before, steps, linked);
+  if (add.length) await tx.insert(rulesetSteps).values(add.map((s) => ({ rulesetId: id, stepId: s.id! })));
+  if (remove.length) await tx.delete(rulesetSteps).where(and(eq(rulesetSteps.rulesetId, id), inArray(rulesetSteps.stepId, remove.map((s) => s.id!))));
   if (i.newRules) {
     await tx.delete(rulesetRules).where(eq(rulesetRules.rulesetId, id));
     if (rs.ruleIds.length) {

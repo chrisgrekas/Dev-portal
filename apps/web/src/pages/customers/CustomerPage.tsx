@@ -1,7 +1,7 @@
 import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, type UseQueryResult } from '@tanstack/react-query';
-import { api } from '../../api/client';
+import { api, ApiError } from '../../api/client';
 import { requestStatusMeta } from '../../api/types';
 import type { AssociatedCustomer, CustomerHistoryEntry, CustomerOverview, CustomerRef, CustomerRequest, Page } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
@@ -12,7 +12,7 @@ import { CopySheet } from '../../components/CopySheet';
 import { ProductsPopover } from '../../components/ProductsPopover';
 import { count, CUSTOMER_TYPE_LABEL, dayKey, formatDateTime, formatDay, formatTime, timeAgo } from '../../lib/format';
 import { describeAction, ENTITY_LABEL, ENTITY_ROUTE, parseStatusAction } from '../../lib/history';
-import { CUSTOMER_NUMBER_RE, pushRecent } from '../../lib/customer';
+import { CUSTOMER_NUMBER_RE, pushRecent, removeRecent } from '../../lib/customer';
 import { useEnvironments, useTitle } from '../../lib/hooks';
 import { safeHttpUrl } from '../../lib/url';
 import { NewRuleSheet } from '../rules/RuleSheets';
@@ -164,6 +164,10 @@ function Hub({ number }: { number: string }) {
   useEffect(() => {
     if (c) pushRecent({ customerNumber: c.customerNumber, name: c.name });
   }, [c]);
+  // δεν υπάρχει πια (διαγράφηκε ή άλλαξε αριθμό, ίσως από άλλον υπολογιστή): φεύγει από τους «Πρόσφατους»
+  useEffect(() => {
+    if (query.error instanceof ApiError && query.error.status === 404) removeRecent(number);
+  }, [query.error, number]);
   useEffect(() => {
     setFilter('');
   }, [tab, number]);

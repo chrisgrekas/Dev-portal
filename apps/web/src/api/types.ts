@@ -304,7 +304,16 @@ export interface MyclaimImportRuleset extends MyclaimImportItem {
   needs: string[];
 }
 
-/** Προεπισκόπηση εισαγωγής rules και rulesets από myClaim (POST /rules/myclaim-import/preview) */
+export interface MyclaimImportWorkflow extends MyclaimImportItem {
+  /** το υπάρχον workflow του πελάτη που ενημερώνεται (null = νέο) */
+  target: { id: number; name: string } | null;
+  /** ταιριάζει ήδη με το myClaim ID του: ο προορισμός δεν αλλάζει */
+  fixed: boolean;
+  statusCount: number;
+  transitionCount: number;
+}
+
+/** Προεπισκόπηση εισαγωγής rules, workflows και rulesets από myClaim (POST /rules/myclaim-import/preview) */
 export interface MyclaimImportPlan {
   token: string;
   exportedAt: string | null;
@@ -312,6 +321,8 @@ export interface MyclaimImportPlan {
   warnings: string[];
   items: MyclaimImportRule[];
   rulesets: MyclaimImportRuleset[];
+  workflows: MyclaimImportWorkflow[];
+  workflowChoices: { id: number; name: string; myclaimId: string | null }[];
 }
 
 export interface ChangeLogEntry {

@@ -3,7 +3,7 @@ import { ApiCookieAuth, ApiOperation, ApiSecurity, ApiTags } from '@nestjs/swagg
 import { authorOf, CurrentUser, Principal, Roles } from '../auth/auth.decorators';
 import { ListQuery } from '../common/pagination';
 import {
-  CreateStepDto, CreateTransitionDto, CreateWorkflowDto, ImportWorkflowDto, PreviewImportDto, UpdateLayoutDto, UpdateStepDto,
+  CreateStepDto, CreateTransitionDto, CreateWorkflowDto, DeleteWorkflowDto, ImportWorkflowDto, PreviewImportDto, UpdateLayoutDto, UpdateStepDto,
   UpdateTransitionDto, UpdateWorkflowDto,
 } from './workflows.dto';
 import { WorkflowImportService } from './workflow-import.service';
@@ -46,6 +46,12 @@ export class WorkflowsController {
   @Roles('admin', 'editor') @Patch(':id')
   update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateWorkflowDto, @CurrentUser() p: Principal) {
     return this.svc.update(id, dto, authorOf(p));
+  }
+
+  @Roles('admin', 'editor') @Delete(':id')
+  @ApiOperation({ summary: 'Διαγραφή workflow (φεύγουν βήματα και μεταβάσεις· τα rulesets μένουν)' })
+  remove(@Param('id', ParseIntPipe) id: number, @Body() dto: DeleteWorkflowDto, @CurrentUser() p: Principal) {
+    return this.svc.remove(id, dto, authorOf(p));
   }
 
   // προσθετει βημα στο workflow

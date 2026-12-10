@@ -1457,6 +1457,12 @@ button.flow-transition:hover {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.mc-target {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  margin: 6px 0 2px;
+}
 .mc-detail {
   display: block;
 }

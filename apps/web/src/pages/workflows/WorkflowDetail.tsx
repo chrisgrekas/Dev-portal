@@ -11,7 +11,7 @@ import { WorkflowDiagram, type DiagramHandle, type StepPosition } from '../../co
 import { downloadBlob } from '../../lib/download';
 import { useIdParam, useTitle } from '../../lib/hooks';
 import NotFound from '../NotFound';
-import { DeleteStepSheet, StepSheet, TransitionRolesSheet, TransitionSheet, WorkflowSheet } from './WorkflowSheets';
+import { DeleteStepSheet, DeleteWorkflowSheet, StepSheet, TransitionRolesSheet, TransitionSheet, WorkflowSheet } from './WorkflowSheets';
 import { WorkflowImportSheet } from './WorkflowImportSheet';
 import { RulesetSheet } from '../rulesets/RulesetSheet';
 
@@ -29,7 +29,7 @@ function WorkflowPage({ id }: { id: number }) {
   const ctx = useCustomerContext();
   const [params, setParams] = useSearchParams();
   const view: View = params.get('view') === 'list' ? 'list' : 'diagram';
-  const [sheet, setSheet] = useState<null | 'edit' | 'step' | 'transition' | 'import'>(null);
+  const [sheet, setSheet] = useState<null | 'edit' | 'step' | 'transition' | 'import' | 'delete'>(null);
   const wfQuery = useQuery({ queryKey: ['workflow', id], queryFn: () => api<WorkflowDetailT>(`/workflows/${id}`) });
   const graphQuery = useQuery({ queryKey: ['workflow', id, 'graph'], queryFn: () => api<WorkflowGraph>(`/workflows/${id}/graph`) });
   useTitle(wfQuery.data?.name);
@@ -85,6 +85,12 @@ function WorkflowPage({ id }: { id: number }) {
                 <Button variant="secondary" onClick={() => setSheet('edit')}>
                   Επεξεργασία
                 </Button>
+                {/* το workflow αιτήματος σβήνεται μόνο μαζί με το αίτημα */}
+                {!wf.request && (
+                  <Button variant="danger" onClick={() => setSheet('delete')}>
+                    Διαγραφή
+                  </Button>
+                )}
               </>
             )}
           </>
@@ -169,6 +175,9 @@ function WorkflowPage({ id }: { id: number }) {
 
       {sheet === 'edit' && <WorkflowSheet workflow={wf} onClose={() => setSheet(null)} />}
       {sheet === 'import' && <WorkflowImportSheet workflow={wf} onClose={() => setSheet(null)} />}
+      {sheet === 'delete' && (
+        <DeleteWorkflowSheet workflow={wf} transitions={graphQuery.data?.edges.length ?? 0} backTo={back.to} onClose={() => setSheet(null)} />
+      )}
       {sheet === 'step' && <StepSheet workflowId={wf.id} steps={wf.steps} onClose={() => setSheet(null)} />}
       {sheet === 'transition' && <TransitionSheet workflowId={wf.id} steps={wf.steps} onClose={() => setSheet(null)} />}
     </>

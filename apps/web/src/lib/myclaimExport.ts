@@ -1,7 +1,7 @@
 // Ο σελιδοδείκτης «Εξαγωγή από myClaim»: τρέχει μέσα στη σελίδα του myClaim, με τη συνεδρία που έχει ήδη ανοίξει ο χρήστης.
 
 /**
- * Μόνο διαβάζει (ListRules, GetRule, ListRuleSets, GetRuleSet, ListCustomStatuses) και κατεβάζει ένα αρχείο· δεν στέλνει τίποτα πουθενά.
+ * Μόνο διαβάζει (ListRules, GetRule, ListRuleSets, GetRuleSet, ListCustomStatuses, GetStatus) και κατεβάζει ένα αρχείο· δεν στέλνει τίποτα πουθενά.
  * Οι κλήσεις γίνονται με το jQuery της ίδιας της σελίδας: ό,τι headers βάζει εκείνη, μπαίνουν μόνα τους,
  * οπότε ο κώδικας δεν διαβάζει και δεν κρατά κανένα token ή cookie.
  *
@@ -56,6 +56,8 @@ async function exportRules() {
   try {
     const warnings: string[] = [];
     // id -> όνομα για κάθε εγγραφή μιας λίστας του myClaim
+    // ιδιοκτήτης (owner_id) κάθε εγγραφής των λιστών, ανά λίστα
+    const ownerOf = new Map<string, string>();
     const pages = async (path: string, columns: string[], filter: unknown, found: Map<string, string>) => {
       // ίδιες παράμετροι με αυτές που στέλνει η σελίδα του myClaim σε κάθε λίστα
       const rulesList = path.startsWith('rules/');
@@ -64,7 +66,10 @@ async function exportRules() {
         const data = (await call(`/myClaim/json/${path}?count=50&offset=${offset}&${query}`, { filter }))?.data;
         if (!data || typeof data.total !== 'number') throw new Error('άγνωστη απάντηση από τη λίστα');
         const rows = Array.isArray(data.list) ? data.list : [];
-        for (const r of rows) found.set(String(r.id), String(r.name));
+        for (const r of rows) {
+          found.set(String(r.id), String(r.name));
+          ownerOf.set(`${path}:${r.id}`, String(r.owner_id ?? ''));
+        }
         offset += rows.length;
         if (offset >= data.total) return;
         if (!rows.length) throw new Error('η λίστα σταμάτησε πριν το τέλος');
@@ -108,16 +113,6 @@ async function exportRules() {
       return out;
     };
 
-    // rules και rulesets έχουν μόνο τον αριθμό κάθε status. Χωρίς τα ονόματα σταματάμε: αλλιώς μια μισή εξαγωγή
-    // θα γύριζε τα ονόματα που υπάρχουν ήδη στο portal σε αριθμούς.
-    const statusNames = new Map<string, string>();
-    try {
-      await pages('statuses/ListCustomStatuses', ['name', 'uuid', 'identification', 'description', 'networkType', 'statusOrder', 'id', 'active'], {}, statusNames);
-    } catch (e) {
-      throw new Error(`δεν διαβάστηκαν τα statuses, ${message(e)}`);
-    }
-    const statuses = [...statusNames].map(([id, name]) => ({ id: Number(id), name }));
-
     const rules = await read('Rule');
     if (!rules.length) throw new Error('δεν διαβάστηκε κανένα rule');
     let rulesets: unknown[] = [];
@@ -127,14 +122,74 @@ async function exportRules() {
       warnings.push(`Τα rulesets δεν διαβάστηκαν (${message(e)}). Το αρχείο έχει μόνο rules.`);
     }
 
-    const file = { format: 'devportal-myclaim-rules', version: 2, customerNumber, exportedAt: new Date().toISOString(), warnings, statuses, rules, rulesets };
+    // Statuses: μόνο του ίδιου ιδιοκτήτη με τα rules / rulesets. Η λίστα του myClaim μπορεί να έχει και statuses
+    // άλλων (ίδιο δίκτυο), που δεν μας αφορούν και συχνά δεν επιτρέπεται να διαβαστούν.
+    // Rules και rulesets έχουν μόνο τον αριθμό κάθε status. Χωρίς τα ονόματα σταματάμε: αλλιώς μια μισή εξαγωγή
+    // θα γύριζε τα ονόματα που υπάρχουν ήδη στο portal σε αριθμούς.
+    const owners = new Set([...rules, ...rulesets].map((x) => String((x as { owner_id?: unknown }).owner_id ?? '')).filter(Boolean));
+    const listed = new Map<string, string>();
+    try {
+      await pages('statuses/ListCustomStatuses', ['name', 'uuid', 'identification', 'description', 'networkType', 'statusOrder', 'id', 'active'], {}, listed);
+    } catch (e) {
+      throw new Error(`δεν διαβάστηκαν τα statuses, ${message(e)}`);
+    }
+    const statusNames = new Map([...listed].filter(([id]) => owners.has(ownerOf.get(`statuses/ListCustomStatuses:${id}`) ?? '')));
+    if (!statusNames.size && listed.size) throw new Error('δεν βρέθηκαν statuses του ίδιου ιδιοκτήτη με τα rules');
+    const statuses = [...statusNames].map(([id, name]) => ({ id: Number(id), name }));
+
+    // Workflows: κάθε status του πελάτη λέει από πού έρχεται και πού πάει, ανά workflow. Τα κοινά statuses του myClaim
+    // (π.χ. «Καταχωρημένο») διαβάζονται μία φορά για το όνομα και τις μεταβάσεις τους, ΧΩΡΙΣ να ακολουθηθούν παραπέρα:
+    // συνδέονται με τα workflows όλων των πελατών. Τα ονόματα των workflows είναι στη λίστα «Επεξεργασία τρέχοντος
+    // workflow» της σελίδας ενός status, αν έχει ανοίξει.
+    const workflows = [...document.querySelectorAll<HTMLOptionElement>('#status-workflowSelector option')]
+      .map((o) => ({ id: Number(o.value), name: (o.textContent ?? '').trim() }))
+      .filter((o) => o.id > 0 && o.name);
+    if (!workflows.length) warnings.push('Δεν βρέθηκαν τα ονόματα των workflows: άνοιξε πρώτα τη σελίδα ενός status και ξανατρέξε την εξαγωγή.');
+    const statusDetails: unknown[] = [];
+    const own = [...statusNames.keys()];
+    const shared = new Set<string>();
+    const getStatus = async (id: string) => {
+      const s = (await call(`/myClaim/json/statuses/GetStatus?status=${encodeURIComponent(id)}`))?.data;
+      if (!s || String(s.id) !== id) throw new Error('άγνωστη απάντηση');
+      statusDetails.push(s);
+      return s;
+    };
+    let failedInRow = 0;
+    for (const [n, id] of own.entries()) {
+      box.textContent = `Εξαγωγή statuses… ${n + 1} / ${own.length}`;
+      try {
+        const s = await getStatus(id);
+        for (const l of [...(s.parents ?? []), ...(s.children ?? [])]) {
+          const other = String(l?.status_id ?? '');
+          if (/^\d+$/.test(other) && !statusNames.has(other)) shared.add(other);
+        }
+        failedInRow = 0;
+      } catch (e) {
+        warnings.push(`Δεν διαβάστηκε το status «${statusNames.get(id)}» (${id}): ${message(e)}`);
+        if (++failedInRow === 3) throw new Error(`τρία statuses στη σειρά απέτυχαν, ${message(e)}`);
+      }
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    // και όσα κοινά statuses αναφέρουν τα rulesets (για το όνομα)
+    for (const rs of rulesets) for (const id of (rs as { statuses?: unknown[] }).statuses ?? []) if (!statusNames.has(String(id))) shared.add(String(id));
+    for (const [n, id] of [...shared].entries()) {
+      box.textContent = `Εξαγωγή κοινών statuses… ${n + 1} / ${shared.size}`;
+      try {
+        await getStatus(id);
+      } catch {
+        // δεν επιτρέπεται ή δεν υπάρχει: το όνομα έρχεται συνήθως και από τις μεταβάσεις
+      }
+      await new Promise((r) => setTimeout(r, 150));
+    }
+
+    const file = { format: 'devportal-myclaim-rules', version: 3, customerNumber, exportedAt: new Date().toISOString(), warnings, statuses, statusDetails, workflows, rules, rulesets };
     const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 1)], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url;
     a.download = `myclaim-${customerNumber}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    alert(`Κατέβηκαν ${rules.length} rules και ${rulesets.length} rulesets.${warnings.length ? `\n\nΠροσοχή:\n${warnings.join('\n')}` : ''}`);
+    alert(`Κατέβηκαν ${rules.length} rules, ${rulesets.length} rulesets και ${statuses.length} statuses.${warnings.length ? `\n\nΠροσοχή:\n${warnings.join('\n')}` : ''}`);
   } catch (e) {
     alert(`Η εξαγωγή σταμάτησε: ${message(e)}.\nΔεν κατέβηκε τίποτα.`);
   } finally {

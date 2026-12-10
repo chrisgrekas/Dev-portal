@@ -9,7 +9,7 @@ import { ChangeLogService } from '../common/changelog.service';
 import { ListQuery, offset } from '../common/pagination';
 import { setLinks } from '../common/links';
 import {
-  CreateStepDto, CreateTransitionDto, CreateWorkflowDto, UpdateLayoutDto, UpdateStepDto, UpdateTransitionDto, UpdateWorkflowDto,
+  CreateStepDto, CreateTransitionDto, CreateWorkflowDto, DeleteWorkflowDto, UpdateLayoutDto, UpdateStepDto, UpdateTransitionDto, UpdateWorkflowDto,
 } from './workflows.dto';
 import { cleanRoles } from './workflow-markdown';
 
@@ -216,6 +216,21 @@ export class WorkflowsService {
   }
 
   /** Σβήνει βήμα. Οι μεταβάσεις του και η σύνδεσή του με rulesets φεύγουν (cascade)· τα rulesets μένουν. */
+  /**
+   * Διαγραφή workflow. Η βάση (onDelete cascade) σβήνει βήματα, μεταβάσεις, πελάτες και συνδέσεις rulesets με τα βήματα.
+   * Τα rulesets / rules μένουν. Το workflow αιτήματος σβήνεται μόνο μαζί με το αίτημα. Το ιστορικό μένει.
+   */
+  async remove(id: number, dto: DeleteWorkflowDto, author: string) {
+    return this.db.transaction(async (tx) => {
+      const [wf] = await tx.select({ name: workflows.name, requestId: workflows.requestId }).from(workflows).where(eq(workflows.id, id)).for('update');
+      if (!wf) throw new NotFoundException(`Workflow ${id} not found`);
+      if (wf.requestId !== null) throw new BadRequestException('Το workflow ανήκει σε αίτημα πελάτη και σβήνεται μόνο μαζί με το αίτημα.');
+      await tx.delete(workflows).where(eq(workflows.id, id));
+      await this.changes.log({ entityType: 'Workflow', entityId: id, action: `delete "${wf.name}"`, reason: dto.reason.trim(), author }, tx);
+      return { deleted: id };
+    });
+  }
+
   async removeStep(id: number, stepId: number, author: string) {
     return this.db.transaction(async (tx) => {
       const [step] = await tx.delete(workflowSteps)

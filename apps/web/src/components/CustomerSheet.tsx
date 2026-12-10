@@ -64,6 +64,8 @@ export function CustomerSheet({
           }),
     onSuccess: (c) => {
       qc.invalidateQueries({ queryKey: ['customers'] });
+      // άλλαξε ο αριθμός: η κάρτα με τον παλιό δεν οδηγεί πια πουθενά
+      if (!isNew && c.customerNumber !== customer.customerNumber) removeRecent(customer.customerNumber);
       pushRecent({ customerNumber: c.customerNumber, name: c.name });
       if (isNew || c.customerNumber !== customer.customerNumber) navigate(`/customers/${c.customerNumber}`, { replace: !isNew });
       onClose();

@@ -15,6 +15,8 @@ export interface MappedRule {
   active: boolean;
   triggerCondition: string;
   actions: RuleAction[];
+  /** ενέργειες «Apply Rule»: id ενέργειας -> myClaim id του rule που καλεί (το id του portal βρίσκεται στην εισαγωγή) */
+  ruleRefs: Record<string, string>;
   /** πάει στο rules.extra.myclaim: ό,τι δεν έχει δικό του πεδίο στο portal */
   extra: Json;
   /** γιατί δεν μπορεί να περαστεί */
@@ -40,8 +42,17 @@ export interface MappedRuleset {
   extra: Json;
   error: string | null;
 }
+export interface MappedTransition { from: string; to: string; roles: string[]; label: string | null }
+export interface MappedWorkflow {
+  myclaimId: string;
+  name: string;
+  /** με σειρά ροής: πρώτα όσα ξεκινούν (π.χ. «Καταχωρημένο»), μετά όσα ακολουθούν */
+  statuses: { id: string; name: string }[];
+  transitions: MappedTransition[];
+}
 export interface MyclaimFile {
-  customerNumber: string; exportedAt: string | null; warnings: string[]; rules: MappedRule[]; rulesets: MappedRuleset[];
+  customerNumber: string; exportedAt: string | null; warnings: string[];
+  rules: MappedRule[]; rulesets: MappedRuleset[]; workflows: MappedWorkflow[];
 }
 
 const isObj = (v: unknown): v is Json => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
@@ -74,8 +85,10 @@ export function conditionText(condition: unknown): string {
 export interface MyclaimStatus { id: string; name: string | null }
 /** id -> όνομα. Τα έτοιμα statuses του myClaim (π.χ. «Έκλεισε») δεν είναι στη λίστα, οπότε μένουν με τον αριθμό τους. */
 type StatusNames = Map<string, string>;
+/** Ονόματα από το ίδιο αρχείο: statuses, workflows (από τη λίστα του myClaim) και rules. */
+interface Names { statuses: StatusNames; workflows: Map<string, string>; rules: Map<string, string> }
 
-function mapAction(raw: unknown, branch: RuleBranch, seen: Map<string, number>, names: StatusNames): { action: RuleAction; options: Json } {
+function mapAction(raw: unknown, branch: RuleBranch, seen: Map<string, number>, names: Names): { action: RuleAction; options: Json; ref?: string } {
   const a = isObj(raw) ? raw : {};
   const { automatedStrategy, params, ...flags } = a;
   const p = isObj(params) ? params : {};
@@ -105,8 +118,26 @@ function mapAction(raw: unknown, branch: RuleBranch, seen: Map<string, number>, 
   if (typeName === 'SetStatus' && !isEmpty(values.setStatus)) {
     const targets = (Array.isArray(values.setStatus) ? values.setStatus : [values.setStatus]).map(str);
     return {
-      action: { ...base, typeName: 'Change Status', layout: 'status', statusName: targets.map((id) => names.get(id) ?? `myClaim #${id}`).join(', ') },
+      action: { ...base, typeName: 'Change Status', layout: 'status', statusName: targets.map((id) => names.statuses.get(id) ?? `myClaim #${id}`).join(', ') },
       options: compact({ ...flags, ...values }),
+    };
+  }
+  // το workflow ως όνομα· το id μένει στις επιλογές της ενέργειας
+  if (strategy === 'workflow' && /^\d{1,20}$/.test(str(values.workflowId))) {
+    const id = str(values.workflowId);
+    const name = names.workflows.get(id);
+    return {
+      action: { ...base, typeName: 'Change Workflow', layout: 'text', content: name ? `«${name}» (myClaim workflow ${id})` : `myClaim workflow ${id} (δεν είναι στη λίστα workflows του πελάτη)` },
+      options: compact({ ...flags, ...values }),
+    };
+  }
+  // ένα rule: κάρτα «Apply Rule»· το rule του portal (link) το βρίσκει η εισαγωγή από το myClaim id
+  const called = (Array.isArray(values.rule) ? values.rule : [values.rule]).map(str).filter((x) => /^\d{1,20}$/.test(x));
+  if (typeName === 'ApplyRule' && called.length === 1) {
+    return {
+      action: { ...base, typeName: 'Apply Rule', layout: 'rule_ref', targetRuleName: names.rules.get(called[0]) ?? `myClaim rule ${called[0]}` },
+      options: compact({ ...flags, ...values }),
+      ref: called[0],
     };
   }
   return {
@@ -132,7 +163,7 @@ function tooLong(r: MappedRule): string | null {
   ].find(Boolean) ?? null;
 }
 
-function mapRule(raw: unknown, names: StatusNames): MappedRule {
+function mapRule(raw: unknown, names: Names): MappedRule {
   const r = isObj(raw) ? raw : {};
   const myclaimId = str(r.id);
   if (!/^\d{1,20}$/.test(myclaimId)) throw new BadRequestException('Το αρχείο έχει rule χωρίς έγκυρο id.');
@@ -145,6 +176,7 @@ function mapRule(raw: unknown, names: StatusNames): MappedRule {
     active: r.active === true || r.active === 'true',
     triggerCondition: conditionText(r.condition),
     actions: mapped.map((m) => m.action),
+    ruleRefs: Object.fromEntries(mapped.filter((m) => m.ref).map((m) => [m.action.id, m.ref!])),
     extra: {
       active: r.active === true || r.active === 'true',
       ...compact({ uuid: r.uuid, ownerId: r.owner_id, categories: r.categories, networkTypes: r.networkTypes, crossNetwork: r.crossNetwork }),
@@ -169,6 +201,72 @@ const LABELS: Record<string, Record<string, string>> = {
   ignoreWorkflows: { ALL: 'Apply to all workflows' },
   triggeringRolesType: { ALL: 'All available roles' },
 };
+
+// Ρόλοι του myClaim στα ελληνικά, όπως γράφονται στα workflows του portal. Όποιος δεν είναι εδώ μένει όπως ήρθε.
+const ROLES: Record<string, string> = { INSURANCE: 'Ασφαλιστική', EXPERT: 'Πραγματογνώμονας', REPAIRER: 'Συνεργείο' };
+const MAX_ROLES = 20;
+
+/**
+ * Workflows από τα statuses: κάθε status λέει από πού έρχεται (parents) και πού πάει (children), ανά workflow και με ρόλους.
+ * Η ίδια μετάβαση εμφανίζεται και στα δύο άκρα της, οπότε μετράει μία φορά. own: τα statuses του πελάτη (η λίστα του αρχείου).
+ */
+function mapWorkflows(details: unknown[], workflowNames: Map<string, string>, names: StatusNames, own: Set<string>): MappedWorkflow[] {
+  const byWorkflow = new Map<string, Map<string, MappedTransition>>();
+  // τύπος status του myClaim: opened = αρχή, closed = τέλος
+  const types = new Map<string, string>();
+  for (const raw of details) {
+    if (!isObj(raw)) continue;
+    const self = str(raw.id);
+    if (self && str(raw.statusType)) types.set(self, str(raw.statusType));
+    const links = [
+      ...(Array.isArray(raw.parents) ? raw.parents : []).map((p) => [p, 'parent'] as const),
+      ...(Array.isArray(raw.children) ? raw.children : []).map((c) => [c, 'child'] as const),
+    ];
+    for (const [l, kind] of links) {
+      if (!isObj(l)) continue;
+      const wf = str(l.workflow_id);
+      const other = str(l.status_id);
+      if (!/^\d{1,20}$/.test(wf) || !/^\d{1,20}$/.test(other) || !self) continue;
+      if (!names.has(other) && str(l.name)) names.set(other, str(l.name).trim());
+      if (!types.has(other) && str(l.statusType)) types.set(other, str(l.statusType));
+      const [from, to] = kind === 'child' ? [self, other] : [other, self];
+      const edges = byWorkflow.get(wf) ?? byWorkflow.set(wf, new Map()).get(wf)!;
+      const roles = (Array.isArray(l.roles) ? l.roles : []).map(str).filter(Boolean).map((r) => ROLES[r] ?? r).slice(0, MAX_ROLES);
+      const label = l.actionButton === true && str(l.actionButtonText).trim() ? str(l.actionButtonText).trim().slice(0, MAX.short) : null;
+      const key = `${from}>${to}`;
+      const old = edges.get(key);
+      edges.set(key, { from, to, roles: [...new Set([...(old?.roles ?? []), ...roles])], label: old?.label ?? label });
+    }
+  }
+  // τα κοινά statuses (π.χ. «Καταχωρημένο») φέρνουν και workflows άλλων πελατών: μένουν μόνο όσα αγγίζουν statuses του πελάτη
+  return [...byWorkflow].filter(([, edges]) => [...edges.values()].some((t) => own.has(t.from) || own.has(t.to))).map(([id, edges]) => {
+    const transitions = [...edges.values()];
+    // σειρά: πρώτα τα opened, μετά κατά πλάτος (από όσα δεν έχουν εισερχόμενη μετάβαση), τα closed πάντα στο τέλος
+    const ids = [...new Set(transitions.flatMap((t) => [t.from, t.to]))];
+    const opened = ids.filter((s) => types.get(s) === 'opened');
+    const closed = ids.filter((s) => types.get(s) === 'closed');
+    const incoming = new Set(transitions.filter((t) => t.from !== t.to).map((t) => t.to));
+    const order: string[] = [...opened];
+    const seen = new Set<string>();
+    for (const start of [...opened, ...ids.filter((s) => !incoming.has(s)), ...ids]) {
+      const q = [start];
+      while (q.length) {
+        const s = q.shift()!;
+        if (seen.has(s) || closed.includes(s)) continue;
+        seen.add(s);
+        if (!order.includes(s)) order.push(s);
+        q.push(...transitions.filter((t) => t.from === s).map((t) => t.to));
+      }
+    }
+    order.push(...closed);
+    return {
+      myclaimId: id,
+      name: (workflowNames.get(id) ?? `myClaim workflow ${id}`).slice(0, MAX.short),
+      statuses: order.map((s) => ({ id: s, name: (names.get(s) ?? `myClaim #${s}`).slice(0, MAX.short) })),
+      transitions,
+    };
+  });
+}
 
 function mapRuleset(raw: unknown, names: StatusNames): MappedRuleset {
   const {
@@ -217,13 +315,20 @@ export function parseMyclaimFile(buffer: Buffer): MyclaimFile {
   if (!isObj(data) || data.format !== MYCLAIM_FORMAT || !Array.isArray(data.rules)) {
     throw new BadRequestException('Δεν είναι αρχείο εξαγωγής από το myClaim.');
   }
-  if (data.version !== 2 || !Array.isArray(data.statuses)) {
+  if (data.version !== 3 || !Array.isArray(data.statuses) || !Array.isArray(data.statusDetails)) {
     throw new BadRequestException('Το αρχείο είναι από παλιό σελιδοδείκτη. Σύρε ξανά τον σελιδοδείκτη από εδώ και κάνε νέα εξαγωγή.');
   }
   const names: StatusNames = new Map(data.statuses.filter(isObj).map((s) => [str(s.id), str(s.name).trim()] as const).filter(([id, name]) => id && name));
   const rawRulesets = Array.isArray(data.rulesets) ? data.rulesets : [];
   if (data.rules.length > MAX_RULES || rawRulesets.length > MAX_RULES) throw new BadRequestException(`Το αρχείο έχει πάνω από ${MAX_RULES} rules ή rulesets.`);
-  const rules = data.rules.map((r) => mapRule(r, names));
+  const own = new Set(names.keys());
+  // και τα έτοιμα statuses του myClaim (π.χ. «Έκλεισε»), που δεν είναι στη λίστα αλλά έρχονται με τις λεπτομέρειες
+  for (const d of data.statusDetails.filter(isObj)) if (str(d.id) && str(d.name).trim() && !names.has(str(d.id))) names.set(str(d.id), str(d.name).trim());
+  const workflowNames = new Map((Array.isArray(data.workflows) ? data.workflows : []).filter(isObj).map((w) => [str(w.id), str(w.name).trim()] as const).filter(([id, n]) => id && n));
+  const workflows = mapWorkflows(data.statusDetails, workflowNames, names, own);
+  if (workflows.length > MAX_RULES) throw new BadRequestException(`Το αρχείο έχει πάνω από ${MAX_RULES} workflows.`);
+  const ruleNames = new Map(data.rules.filter(isObj).map((r) => [str(r.id), str(r.name).trim()] as const).filter(([id, n]) => id && n));
+  const rules = data.rules.map((r) => mapRule(r, { statuses: names, workflows: workflowNames, rules: ruleNames }));
   const rulesets = rawRulesets.map((r) => mapRuleset(r, names));
   for (const list of [rules, rulesets]) {
     if (new Set(list.map((r) => r.myclaimId)).size !== list.length) throw new BadRequestException('Το αρχείο έχει το ίδιο rule ή ruleset δύο φορές.');
@@ -234,5 +339,6 @@ export function parseMyclaimFile(buffer: Buffer): MyclaimFile {
     warnings: (Array.isArray(data.warnings) ? data.warnings : []).filter((w): w is string => typeof w === 'string').slice(0, 100),
     rules,
     rulesets,
+    workflows,
   };
 }

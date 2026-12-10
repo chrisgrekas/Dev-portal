@@ -39,6 +39,7 @@ export function describeAction(action: string) {
   const transition = /^update transition "(.*)"$/.exec(action);
   if (transition) return `Αλλαγή ρόλων «${transition[1]}»`;
   if (action === 'import markdown') return 'Ενημέρωση από md';
+  if (action === 'import myclaim') return 'Ενημέρωση από myClaim';
   if (action === 'description update') return 'Αλλαγή περιγραφής';
   if (action === 'description clear') return 'Διαγραφή περιγραφής';
   const product = /^product (add|remove) "(.*)"$/.exec(action);

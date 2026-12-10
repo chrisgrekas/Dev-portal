@@ -113,6 +113,8 @@ export const workflows = pgTable('workflows', {
   // Workflow που φτιάχτηκε μέσα από αίτημα πελάτη: ζει μόνο στο αίτημα και ΔΕΝ εμφανίζεται στα
   // Workflows / «Όλα». Σβήνεται μαζί με το αίτημα.
   // το unique σημαινει οτι ενα αιτημα εχει το πολυ ενα workflow
+  // το workflow του myClaim από το οποίο ήρθε (όχι unique: το ίδιο, π.χ. «Προεπιλογή», το έχουν πολλοί πελάτες)
+  myclaimId: text('myclaim_id'),
   requestId: integer('request_id').unique().references(() => customerRequests.id, { onDelete: 'cascade' }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -143,6 +145,8 @@ export const workflowSteps = pgTable('workflow_steps', {
   posX: integer('pos_x'),
   posY: integer('pos_y'),
   shape: stepShapeEnum('shape'),
+  // το status του myClaim (το ίδιο status υπάρχει σε πολλά workflows)
+  myclaimId: text('myclaim_id'),
   color: stepColorEnum('color'),
 });
 
