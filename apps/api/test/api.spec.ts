@@ -1104,6 +1104,17 @@ describe('Dev Portal API', () => {
         expect(await linked('963')).toEqual([]);
       });
 
+      it('tells which workflows a ruleset needs to be linked (new steps with its statuses)', async () => {
+        const statusDetails = JSON.parse(JSON.stringify(details).replace(/5521/g, '8100'));
+        const rs = { id: 964, rules: [], statuses: [555], events: [], name: 'RS needs wf', active: true, ignoreWorkflows: 'INCLUDE', workflow_ids: [8100] };
+        const buf = wfile({ statusDetails, workflows: [{ id: 8100, name: 'Νέο wf' }], rulesets: [rs] });
+        const without = (await send('/preview', buf, { selectedWorkflows: '', workflowTargets: '8100:new' }).expect(200)).body;
+        expect(without.rulesets[0]).toMatchObject({ myclaimId: '964', needsWorkflows: ['8100'] });
+        expect(without.rulesets[0].notes.join()).not.toContain('Συνδέεται με');
+        const withWf = (await send('/preview', buf, { selectedWorkflows: '8100', workflowTargets: '8100:new' }).expect(200)).body;
+        expect(withWf.rulesets[0].notes.join()).toContain('Συνδέεται με: Νέο wf › Τιμολόγια');
+      });
+
       it('rejects a target that is not a free workflow of the customer', async () => {
         const p = await send('/preview', wfile(), { selectedWorkflows: '', workflowTargets: '5521:999999' }).expect(200);
         expect(p.body.workflows.find((w: any) => w.myclaimId === '5521').status).toBe('same'); // έχει ήδη myClaim ID: ο προορισμός δεν αλλάζει

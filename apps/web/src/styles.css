@@ -4599,3 +4599,11 @@ a.wf-tag:hover {
   color: var(--orange);
   font-size: 14px;
 }
+
+/* εισαγωγή myClaim: τι ενημερώνεται (όλα / rules / rulesets / workflows) */
+.mc-scope {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}

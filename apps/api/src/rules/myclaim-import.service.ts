@@ -6,7 +6,7 @@ import type { DB } from '../db/client';
 import { customers, ruleCustomers, rules, rulesets, ruleVersions, workflows } from '../db/schema';
 import { ChangeLogService } from '../common/changelog.service';
 import { MappedRule, parseMyclaimFile } from './myclaim-map';
-import { applyRuleset, planRulesets } from './myclaim-rulesets';
+import { applyRuleset, planRulesets, workflowsNeeded } from './myclaim-rulesets';
 import { applyWorkflow, planWorkflows, realSteps, WorkflowTargets } from './myclaim-workflows';
 import type { ApplyMyclaimDto, PreviewMyclaimDto } from './myclaim-import.dto';
 import { RulesService, sameContent, stable, VersionContent } from './rules.service';
@@ -58,7 +58,7 @@ export class MyclaimImportService {
       workflowChoices: choices,
       rulesets: rulesetItems.map((i) => ({
         myclaimId: i.ruleset.myclaimId, name: i.ruleset.name, active: i.ruleset.active, status: i.status, rulesetId: i.existing?.id ?? null,
-        ruleCount: i.ruleset.ruleIds.length, needs: i.needs, changes: i.changes, notes: i.notes,
+        ruleCount: i.ruleset.ruleIds.length, needs: i.needs, needsWorkflows: workflowsNeeded(i.ruleset, workflowItems), changes: i.changes, notes: i.notes,
       })),
     };
   }

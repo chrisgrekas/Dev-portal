@@ -2,7 +2,7 @@
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { DB } from '../db/client';
 import { customers, rulesetCustomers, rulesetRules, rulesets, rulesetSteps, rules } from '../db/schema';
-import type { VirtualStep } from './myclaim-workflows';
+import type { VirtualStep, WorkflowPlanItem } from './myclaim-workflows';
 import { nameKey } from '../workflows/workflow-markdown';
 import type { MappedRuleset, MyclaimStatus } from './myclaim-map';
 import { stable } from './rules.service';
@@ -33,13 +33,26 @@ const SETTING_LABEL = {
 } as const;
 const show = (v: string | boolean | null) => (v === null ? '—' : v === true ? 'Ναι' : v === false ? 'Όχι' : v);
 
-/** Τρέχει το ruleset στο workflow αυτού του βήματος; INCLUDE / EXCLUDE με το myClaim id του workflow. */
-const inScope = (rs: MappedRuleset, st: VirtualStep) => {
+/** Τρέχει το ruleset σε αυτό το workflow του myClaim; */
+const runsIn = (rs: MappedRuleset, workflowMyclaimId: string | null) => {
   const scope = rs.workflowScope;
   if (!scope) return false;
-  const listed = scope.workflows.some((w) => w.id === st.workflowMyclaimId);
+  const listed = scope.workflows.some((w) => w.id === workflowMyclaimId);
   return scope.mode === 'ALL' || (scope.mode === 'INCLUDE' ? listed : !listed);
 };
+/** Τρέχει το ruleset στο workflow αυτού του βήματος; INCLUDE / EXCLUDE με το myClaim id του workflow. */
+const inScope = (rs: MappedRuleset, st: VirtualStep) => runsIn(rs, st.workflowMyclaimId);
+
+/**
+ * Workflows του αρχείου που φέρνουν νέα βήματα με statuses του ruleset (εκεί όπου τρέχει): χωρίς αυτά
+ * το ruleset δεν συνδέεται. Η φόρμα τα επιλέγει μαζί με το ruleset.
+ */
+export function workflowsNeeded(rs: MappedRuleset, workflowItems: WorkflowPlanItem[]) {
+  return workflowItems
+    .filter((w) => (w.status === 'new' || w.status === 'changed') && runsIn(rs, w.workflow.myclaimId))
+    .filter((w) => w.addSteps.some((s) => rs.statuses.some((x) => x.id === s.id)))
+    .map((w) => w.workflow.myclaimId);
+}
 
 /**
  * statuses του ruleset -> βήματα workflow του πελάτη: με τον αριθμό του myClaim, και με το όνομα όσα βήματα δεν έχουν αριθμό.

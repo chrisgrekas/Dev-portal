@@ -308,6 +308,8 @@ export interface MyclaimImportRuleset extends MyclaimImportItem {
   ruleCount: number;
   /** myClaim ids νέων rules του αρχείου που πρέπει να περάσουν μαζί */
   needs: string[];
+  /** myClaim ids workflows του αρχείου που φέρνουν τα βήματά του: επιλέγονται μαζί του (αλλιώς δεν συνδέεται) */
+  needsWorkflows: string[];
 }
 
 export interface MyclaimImportWorkflow extends MyclaimImportItem {

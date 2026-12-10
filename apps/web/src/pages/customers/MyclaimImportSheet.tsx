@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../../api/client';
 import type { CustomerRef, MyclaimImportItem, MyclaimImportPlan, MyclaimImportRuleset, MyclaimImportWorkflow } from '../../api/types';
 import { Sheet } from '../../components/Sheet';
-import { Badge, Button, Field } from '../../components/ui';
+import { Badge, Button, Field, Segmented } from '../../components/ui';
 import { formatDateTime } from '../../lib/format';
 import { myclaimBookmarklet } from '../../lib/myclaimExport';
 
@@ -18,6 +18,14 @@ const GROUPS: [string, MyclaimImportItem['status']][] = [
 ];
 const ids = (items: MyclaimImportItem[]) => items.filter(canImport).map((i) => i.myclaimId);
 const targetsText = (t: Map<string, string>) => [...t].map(([id, to]) => `${id}:${to}`).join(',');
+/** Τι ενημερώνεται: όλα ή μόνο ένα είδος */
+type Scope = 'all' | 'rules' | 'rulesets' | 'workflows';
+/** νέα rules του αρχείου που χρειάζονται τα επιλεγμένα rulesets */
+const needsOf = (rulesets: MyclaimImportRuleset[], chosen: Set<string>) => new Set(rulesets.filter((r) => chosen.has(r.myclaimId)).flatMap((r) => r.needs));
+/** workflows του αρχείου που χρειάζονται τα επιλεγμένα rulesets για να συνδεθούν */
+const workflowsOf = (rulesets: MyclaimImportRuleset[], chosen: Set<string>) =>
+  new Set(rulesets.filter((r) => chosen.has(r.myclaimId)).flatMap((r) => r.needsWorkflows));
+const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((x) => b.has(x));
 
 /** Rules, workflows και rulesets του πελάτη από το αρχείο του σελιδοδείκτη: αρχείο → προεπισκόπηση (δεν γράφει τίποτα) → επιλογή → εισαγωγή. */
 export function MyclaimImportSheet({ customer, onClose }: { customer: CustomerRef; onClose: () => void }) {
@@ -33,6 +41,7 @@ export function MyclaimImportSheet({ customer, onClose }: { customer: CustomerRe
   const [targets, setTargets] = useState<Map<string, string>>(new Map());
   const [reason, setReason] = useState('Εισαγωγή από myClaim');
   const [fileError, setFileError] = useState<string | null>(null);
+  const [scope, setScope] = useState<Scope>('all');
 
   const form = (f: File, fields: Record<string, string> = {}) => {
     const body = new FormData();
@@ -82,6 +91,7 @@ export function MyclaimImportSheet({ customer, onClose }: { customer: CustomerRe
     setPlan(null);
     setFile(null);
     setFileError(null);
+    setScope('all');
     preview.reset();
     apply.reset();
     if (f.size > MAX_BYTES) return setFileError('Το αρχείο ξεπερνά τα 5MB.');
@@ -97,14 +107,24 @@ export function MyclaimImportSheet({ customer, onClose }: { customer: CustomerRe
     } else next.add(id);
     setSelected(next);
   };
+  // και τα workflows που φέρνουν τα βήματά του: χωρίς αυτά δεν συνδέεται (νέα προεπισκόπηση)
   const toggleRuleset = (r: MyclaimImportRuleset) => {
     const next = new Set(selectedRulesets);
-    if (!next.delete(r.myclaimId)) {
+    const adding = !next.delete(r.myclaimId);
+    if (adding) {
       next.add(r.myclaimId);
       setSelected(new Set([...selected, ...r.needs]));
     }
+    // μόνο rulesets: περνούν μόνο τα rules και workflows που χρειάζονται τα επιλεγμένα
+    if (scope === 'rulesets') setSelected(needsOf(plan!.rulesets, next));
     setSelectedRulesets(next);
+    const workflows =
+      scope === 'rulesets' ? workflowsOf(plan!.rulesets, next) : new Set([...selectedWorkflows, ...(adding ? r.needsWorkflows : [])]);
+    if (!sameSet(workflows, selectedWorkflows)) rerun(workflows, targets);
   };
+  /** workflows που χρειάζεται το ruleset και δεν είναι επιλεγμένα */
+  const missingWorkflows = (r: MyclaimImportRuleset) => r.needsWorkflows.filter((id) => !selectedWorkflows.has(id));
+  const workflowName = (id: string) => plan?.workflows.find((w) => w.myclaimId === id)?.name ?? id;
 
   const rerun = (workflows: Set<string>, next: Map<string, string>) => {
     setSelectedWorkflows(workflows);
@@ -118,8 +138,39 @@ export function MyclaimImportSheet({ customer, onClose }: { customer: CustomerRe
   };
   const retarget = (w: MyclaimImportWorkflow, to: string) => rerun(selectedWorkflows, new Map(targets).set(w.myclaimId, to));
 
-  const available = plan ? ids(plan.items).length + ids(plan.rulesets).length + ids(plan.workflows).length : 0;
+  /** Επιλέγει όλα όσα περνούν στο scope (και τίποτα έξω από αυτό) */
+  const select = (s: Scope, on = true) => {
+    if (!plan) return;
+    // και όσα rulesets περνούν μόνο αν έρθει μαζί κάποιο workflow
+    const rulesets = new Set(
+      on && (s === 'all' || s === 'rulesets') ? [...ids(plan.rulesets), ...plan.rulesets.filter((r) => r.needsWorkflows.length).map((r) => r.myclaimId)] : [],
+    );
+    setSelectedRulesets(rulesets);
+    setSelected(on && (s === 'all' || s === 'rules') ? new Set(ids(plan.items)) : s === 'rulesets' ? needsOf(plan.rulesets, rulesets) : new Set());
+    const workflows = new Set(
+      on && (s === 'all' || s === 'workflows') ? ids(plan.workflows) : s === 'rulesets' ? [...workflowsOf(plan.rulesets, rulesets)] : [],
+    );
+    // τα workflows αλλάζουν τα βήματα των rulesets: νέα προεπισκόπηση μόνο όταν αλλάζουν
+    if (!sameSet(workflows, selectedWorkflows)) rerun(workflows, targets);
+  };
+  const chooseScope = (s: Scope) => {
+    setScope(s);
+    select(s);
+  };
+  const shows = (s: Scope) => scope === 'all' || scope === s;
+
+  const available = plan
+    ? (shows('rules') ? ids(plan.items).length : 0) + (shows('rulesets') ? ids(plan.rulesets).length : 0) + (shows('workflows') ? ids(plan.workflows).length : 0)
+    : 0;
   const count = selected.size + selectedRulesets.size + selectedWorkflows.size;
+  const allChosen =
+    !!plan &&
+    (!shows('rules') || selected.size === ids(plan.items).length) &&
+    (!shows('rulesets') || selectedRulesets.size === ids(plan.rulesets).length) &&
+    (!shows('workflows') || selectedWorkflows.size === ids(plan.workflows).length);
+  // μόνο rulesets: rules που περνούν μαζί, γιατί δεν υπάρχουν ακόμα στο portal
+  const tagAlong = scope === 'rulesets' && plan ? plan.items.filter((i) => selected.has(i.myclaimId)) : [];
+  const tagAlongWorkflows = scope === 'rulesets' ? [...selectedWorkflows].map(workflowName) : [];
   const list = <T extends MyclaimImportItem>(
     kind: string,
     items: T[],
@@ -127,6 +178,8 @@ export function MyclaimImportSheet({ customer, onClose }: { customer: CustomerRe
     toggle: (i: T) => void,
     size: (i: T) => string,
     extra?: (i: T) => ReactNode,
+    /** επιλέγεται και χωρίς δικές του αλλαγές (π.χ. ruleset που συνδέεται μόνο αν έρθει μαζί workflow) */
+    selectable?: (i: T) => boolean,
   ) =>
     GROUPS.map(([title, status]) => {
       const group = items.filter((i) => i.status === status);
@@ -139,7 +192,7 @@ export function MyclaimImportSheet({ customer, onClose }: { customer: CustomerRe
           <div className="mc-items">
             {group.map((i) => (
               <label key={i.myclaimId} className="check-row">
-                {canImport(i) && (
+                {(canImport(i) || selectable?.(i)) && (
                   <input type="checkbox" checked={chosen.has(i.myclaimId)} disabled={preview.isPending} onChange={() => toggle(i)} />
                 )}
                 <span>
@@ -216,23 +269,45 @@ export function MyclaimImportSheet({ customer, onClose }: { customer: CustomerRe
               </ul>
             </div>
           )}
+          {ids(plan.items).length + ids(plan.rulesets).length + ids(plan.workflows).length > 0 && (
+            <div className="mc-scope">
+              <span className="field-hint">Τι ενημερώνεται</span>
+              <Segmented<Scope>
+                label="Τι ενημερώνεται"
+                value={scope}
+                onChange={chooseScope}
+                options={[
+                  { value: 'all', label: 'Όλα' },
+                  { value: 'rules', label: <>Rules <span className="segmented-count">{ids(plan.items).length}</span></> },
+                  { value: 'rulesets', label: <>Rulesets <span className="segmented-count">{ids(plan.rulesets).length}</span></> },
+                  { value: 'workflows', label: <>Workflows <span className="segmented-count">{ids(plan.workflows).length}</span></> },
+                ]}
+              />
+            </div>
+          )}
+          {scope === 'workflows' && (
+            <p className="sheet-note">Τα rulesets δεν αλλάζουν. Για να συνδεθούν με νέα statuses, κάνε μετά εισαγωγή με «Rulesets».</p>
+          )}
+          {tagAlong.length > 0 && (
+            <p className="sheet-note sheet-note-warn">
+              + {tagAlong.length === 1 ? '1 rule που χρειάζεται' : `${tagAlong.length} rules που χρειάζονται`} τα rulesets και δεν υπάρχει ακόμα στο portal:{' '}
+              {tagAlong.map((i) => i.name).join(', ')}
+            </p>
+          )}
+          {tagAlongWorkflows.length > 0 && (
+            <p className="sheet-note sheet-note-warn">
+              + {tagAlongWorkflows.length === 1 ? '1 workflow' : `${tagAlongWorkflows.length} workflows`} με τα statuses όπου τρέχουν τα rulesets:{' '}
+              {tagAlongWorkflows.map((n) => `«${n}»`).join(', ')}
+            </p>
+          )}
           {available > 1 && (
             <label className="check-row">
-              <input
-                type="checkbox"
-                checked={count === available}
-                disabled={preview.isPending}
-                onChange={(e) => {
-                  setSelected(new Set(e.target.checked ? ids(plan.items) : []));
-                  setSelectedRulesets(new Set(e.target.checked ? ids(plan.rulesets) : []));
-                  rerun(new Set(e.target.checked ? ids(plan.workflows) : []), targets);
-                }}
-              />
+              <input type="checkbox" checked={allChosen} disabled={preview.isPending} onChange={(e) => select(scope, e.target.checked)} />
               <span>Επιλογή όλων</span>
             </label>
           )}
           <div className="wf-import-plan" aria-live="polite">
-            {list(
+            {shows('workflows') && list(
               'Workflows',
               plan.workflows,
               selectedWorkflows,
@@ -260,11 +335,27 @@ export function MyclaimImportSheet({ customer, onClose }: { customer: CustomerRe
                   </select>
                 ),
             )}
-            {list('Rulesets', plan.rulesets, selectedRulesets, toggleRuleset, (r) => (r.ruleCount === 1 ? '1 rule' : `${r.ruleCount} rules`))}
-            {list('Rules', plan.items, selected, (r) => toggleRule(r.myclaimId), (r) => (r.actionCount === 1 ? '1 ενέργεια' : `${r.actionCount} ενέργειες`))}
-            {!available && <p className="sheet-note">Το αρχείο δεν προσθέτει ούτε αλλάζει κάτι.</p>}
+            {shows('rulesets') &&
+              list(
+                'Rulesets',
+                plan.rulesets,
+                selectedRulesets,
+                toggleRuleset,
+                (r) => (r.ruleCount === 1 ? '1 rule' : `${r.ruleCount} rules`),
+                (r) =>
+                  missingWorkflows(r).length > 0 && (
+                    <span className="field-hint mc-detail mc-note">
+                      Για να συνδεθεί με statuses χρειάζεται το workflow {missingWorkflows(r).map((id) => `«${workflowName(id)}»`).join(', ')}· επιλέγεται μαζί του.
+                    </span>
+                  ),
+                (r) => missingWorkflows(r).length > 0,
+              )}
+            {shows('rules') && list('Rules', plan.items, selected, (r) => toggleRule(r.myclaimId), (r) => (r.actionCount === 1 ? '1 ενέργεια' : `${r.actionCount} ενέργειες`))}
+            {!available && (
+              <p className="sheet-note">{scope === 'all' ? 'Το αρχείο δεν προσθέτει ούτε αλλάζει κάτι.' : 'Σε αυτό το είδος το αρχείο δεν προσθέτει ούτε αλλάζει κάτι.'}</p>
+            )}
           </div>
-          {available > 0 && (
+          {count > 0 && (
             <Field label="Αιτιολογία" htmlFor="mc-reason">
               <input id="mc-reason" className="input" value={reason} onChange={(e) => setReason(e.target.value)} required />
             </Field>
