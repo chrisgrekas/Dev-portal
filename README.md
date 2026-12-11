@@ -173,6 +173,8 @@ npm run web
 | Brute-force | Rate limit ανά IP: 100 αιτήματα/λεπτό γενικά, **5 προσπάθειες login/λεπτό** (`THROTTLE_LIMIT`, `LOGIN_THROTTLE_LIMIT`). Ο χρόνος απάντησης του login δεν μαρτυρά αν υπάρχει το email. |
 | Secrets | Με `NODE_ENV=production` το API **δεν ξεκινά** αν το `JWT_SECRET` λείπει / είναι «change-me…» / < 32 χαρακτήρες, ή αν λείπει το `CORS_ORIGIN` ή είναι `*`. Κανένα endpoint δεν επιστρέφει `passwordHash` / `hashedKey`. |
 | Σφάλματα | Τα μη αναμενόμενα σφάλματα (βάση κ.λπ.) γράφονται στο log του server· ο client παίρνει μόνο `500 Internal server error`. |
+| Log αιτημάτων | `apps/api/logs/access-YYYY-MM-DD.log`, μία γραμμή ανά αίτημα: ώρα, μέθοδος, path, status, διάρκεια, χρήστης. Ποτέ query, body, headers, cookies ή κωδικοί. Τα παλιά σβήνονται μετά από 14 ημέρες (`LOG_DIR`, `LOG_DAYS`). |
+| Logins & χρήστες | Συνδέσεις, αποτυχημένες προσπάθειες, νέοι χρήστες, αλλαγές ρόλου και API keys γράφονται στο ιστορικό (`/changelog?entityType=User` ή `ApiKey`). Τα βλέπει μόνο ο admin. |
 | XSS | Markdown: το raw HTML εμφανίζεται ως κείμενο + DOMPurify με αυστηρή λίστα (χωρίς script/iframe/form/style, links μόνο http(s)/mailto). `gitUrl`: μόνο `http(s)://` (API + frontend). |
 | Injection | Όλα τα queries μέσω Drizzle με παραμέτρους (κανένα `sql.raw`). |
 | Μεγέθη | Σώμα αιτήματος έως 1 MB (413)· κάθε πεδίο κειμένου έχει `MaxLength` (`src/common/limits.ts`). |

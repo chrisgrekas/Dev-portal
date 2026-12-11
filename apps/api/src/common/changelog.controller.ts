@@ -2,6 +2,7 @@ import { Controller, Get, Query } from '@nestjs/common';
 import { ApiPropertyOptional, ApiSecurity, ApiTags, ApiCookieAuth } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsInt, IsOptional, IsString, Max, Min, MaxLength } from 'class-validator';
+import { CurrentUser, Principal } from '../auth/auth.decorators';
 import { ChangeLogService } from './changelog.service';
 import { MAX } from './limits';
 
@@ -21,7 +22,7 @@ export class ChangeLogController {
 
   // GET /api/v1/changelog?entityType=Rule&entityId=5 φερνει το ιστορικο ενος rule
   @Get()
-  list(@Query() q: ChangeLogQuery) {
-    return this.svc.list(q);
+  list(@Query() q: ChangeLogQuery, @CurrentUser() p: Principal) {
+    return this.svc.list(q, p.role === 'admin');
   }
 }

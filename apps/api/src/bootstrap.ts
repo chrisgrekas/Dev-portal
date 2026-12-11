@@ -2,6 +2,7 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
+import { accessLog } from './common/access-log';
 import { SafeExceptionFilter } from './common/exception.filter';
 import { allowedOrigins, assertSecureConfig, isProd, SESSION_COOKIE } from './common/security';
 
@@ -26,6 +27,9 @@ export function configureApp(nest: INestApplication) {
   }
   // κρυβουμε το header X-Powered-By: Express για να μην ξερει καποιος τι τρεχουμε απο πισω
   app.disable('x-powered-by');
+
+  // Πρώτο από όλα, ώστε να γράφονται και όσα απορρίπτονται νωρίς (413, 401, 429).
+  app.use(accessLog());
 
   // Security headers. Το API σερβίρει μόνο JSON (+ Swagger σε dev), οπότε αυστηρό CSP.
   app.use(

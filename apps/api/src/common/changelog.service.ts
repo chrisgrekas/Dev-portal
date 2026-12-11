@@ -1,8 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, notInArray, sql } from 'drizzle-orm';
 import { DB, InjectDb } from '../db/db.module';
 import type { DB as Database } from '../db/client';
 import { changeLog } from '../db/schema';
+
+/** Logins, χρήστες και API keys: τα βλέπει μόνο ο admin. */
+export const ADMIN_ONLY_TYPES = ['User', 'ApiKey'];
 
 // Γράφει αυτόματα μια εγγραφή ιστορικού σε κάθε create/update.
 // Δέχεται και transaction (tx) ώστε αλλαγή + ιστορικό να γράφονται μαζί ή καθόλου.
@@ -20,11 +23,12 @@ export class ChangeLogService {
   }
 
   // φερνει το ιστορικο με σελιδοποιηση, τα πιο καινουργια πρωτα
-  async list(q: { entityType?: string; entityId?: number; page: number; pageSize: number }) {
+  async list(q: { entityType?: string; entityId?: number; page: number; pageSize: number }, isAdmin: boolean) {
     // το and() αγνοει τα undefined, οποτε αν δεν δωσεις φιλτρο απλα δεν μπαινει
     const where = and(
       q.entityType ? eq(changeLog.entityType, q.entityType) : undefined,
       q.entityId ? eq(changeLog.entityId, q.entityId) : undefined,
+      isAdmin ? undefined : notInArray(changeLog.entityType, ADMIN_ONLY_TYPES),
     );
     const items = await this.db.select().from(changeLog).where(where)
       .orderBy(desc(changeLog.createdAt), desc(changeLog.id))

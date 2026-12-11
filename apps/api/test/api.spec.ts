@@ -2,10 +2,14 @@ import './setup-db';
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { execSync } from 'child_process';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import request from 'supertest';
 import { sql } from 'drizzle-orm';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/bootstrap';
+import { logDays, logDir, removeOldLogs } from '../src/common/access-log';
 import { DB } from '../src/db/db.module';
 import * as docx from './helpers/docx';
 import { makeDocx } from './helpers/docx';
@@ -1985,6 +1989,76 @@ describe('Dev Portal API', () => {
         expect(swaggerEnabled()).toBe(true);
       } finally {
         process.env = saved;
+      }
+    });
+
+    it('logins, users and API keys are in the changelog, for admins only and without secrets', async () => {
+      const list = async (type: string, headers: Record<string, string> = auth()) =>
+        (await request(server()).get(`/api/v1/changelog?entityType=${type}&pageSize=100`).set(headers).expect(200)).body;
+      const created = await request(server()).post('/api/v1/users').set(auth()).send({ email: 'audit@example.com', password: 'audit-pass-1' }).expect(201);
+      await request(server()).patch(`/api/v1/users/${created.body.id}`).set(auth()).send({ role: 'editor' }).expect(200);
+      await request(server()).patch(`/api/v1/users/${created.body.id}`).set(auth()).send({ role: 'editor' }).expect(200); // ίδιος ρόλος: καμία εγγραφή
+      const key = (await request(server()).post('/api/v1/api-keys').set(auth()).send({ name: 'audit-key', role: 'editor' }).expect(201)).body;
+
+      const users = await list('User');
+      expect(users.items.filter((e: any) => e.entityId === created.body.id).map((e: any) => [e.action, e.author])).toEqual([
+        ['role "audit@example.com": viewer → editor', 'admin@example.com'], ['create "audit@example.com" (viewer)', 'admin@example.com'],
+      ]);
+      // από τα logins των προηγούμενων tests
+      const all = users.items.map((e: any) => `${e.action}|${e.author}`);
+      expect(all).toContain('login|admin@example.com');
+      expect(all).toContain('login failed "admin@example.com"|anonymous');
+
+      // ένας editor δεν τα βλέπει, ούτε με φίλτρο ούτε χωρίς
+      const editor = { 'X-API-Key': key.key };
+      expect(await list('User', editor)).toMatchObject({ items: [], total: 0 });
+      const everything = (await request(server()).get('/api/v1/changelog?pageSize=100').set(editor).expect(200)).body.items;
+      expect(everything.length).toBeGreaterThan(0);
+      expect(everything.filter((e: any) => ['User', 'ApiKey'].includes(e.entityType))).toEqual([]);
+
+      await request(server()).delete(`/api/v1/api-keys/${key.id}`).set(auth()).expect(200);
+      await request(server()).delete(`/api/v1/api-keys/${key.id}`).set(auth()).expect(200); // δεν υπάρχει πια: καμία εγγραφή
+      const keys = await list('ApiKey');
+      expect(keys.items.filter((e: any) => e.entityId === key.id).map((e: any) => e.action)).toEqual(['delete "audit-key"', 'create "audit-key" (editor)']);
+      expect(JSON.stringify([users, keys])).not.toMatch(/audit-pass-1|admin123|dp_[0-9a-f]{8}/);
+    });
+
+    it('writes one access log line per request, without query, body, cookies or keys', async () => {
+      const key = (await request(server()).post('/api/v1/api-keys').set(auth()).send({ name: 'log\nfake line' }).expect(201)).body.key;
+      await request(server()).get('/api/v1/rules?search=SECRET-QUERY').set(auth()).expect(200);
+      await request(server()).get('/api/v1/customers').set('X-API-Key', key).expect(200);
+      await request(server()).get('/api/v1/log-check-anon').expect(404);
+
+      const read = () => fs.readdirSync(logDir()).map((f) => fs.readFileSync(path.join(logDir(), f), 'utf8')).join('');
+      for (let i = 0; i < 50 && !read().includes('log-check-anon'); i++) await new Promise((r) => setTimeout(r, 50));
+      const lines = read().trim().split('\n');
+      const at = '\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d';
+      for (const line of lines) expect(line).toMatch(new RegExp(`^${at} [A-Z]+ /\\S* (\\d{3}|aborted) \\d+ms \\S.*$`));
+      expect(lines.some((l) => / GET \/api\/v1\/rules 200 \d+ms admin@example\.com$/.test(l))).toBe(true);
+      expect(lines.some((l) => l.endsWith('ms apikey:log fake line'))).toBe(true); // η αλλαγή γραμμής έγινε κενό
+      expect(lines.some((l) => / POST \/api\/v1\/auth\/login 401 \d+ms -$/.test(l))).toBe(true);
+      expect(lines.some((l) => / GET \/api\/v1\/log-check-anon 404 \d+ms -$/.test(l))).toBe(true);
+      expect(read()).not.toContain('SECRET-QUERY');
+      expect(read()).not.toContain('admin123');
+      expect(read()).not.toContain(key);
+      expect(read()).not.toContain(cookie.split('=')[1]);
+    });
+
+    it('keeps access logs for the set number of days and touches no other file', () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dev-portal-old-logs-'));
+      try {
+        for (const f of ['access-2026-01-01.log', 'access-2026-01-17.log', 'access-2026-01-18.log', 'access-2026-01-31.log', 'other.log', 'access-2026-01-01.log.bak'])
+          fs.writeFileSync(path.join(dir, f), 'x');
+        removeOldLogs(dir, 14, new Date(2026, 0, 31, 10));
+        expect(fs.readdirSync(dir).sort()).toEqual(['access-2026-01-01.log.bak', 'access-2026-01-18.log', 'access-2026-01-31.log', 'other.log']);
+        const saved = process.env.LOG_DAYS;
+        for (const [value, days] of [['30', 30], ['0', 14], ['-1', 14], ['abc', 14]] as const) {
+          process.env.LOG_DAYS = value;
+          expect(logDays()).toBe(days);
+        }
+        if (saved === undefined) delete process.env.LOG_DAYS; else process.env.LOG_DAYS = saved;
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
       }
     });
 
