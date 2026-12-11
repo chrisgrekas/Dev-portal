@@ -6,6 +6,8 @@ import { VersionContent } from '../../components/actions/ActionStack';
 import { VersionDiff } from '../../components/actions/ActionsDiff';
 import { Badge, Resource, Segmented } from '../../components/ui';
 import { formatDateTime, timeAgo } from '../../lib/format';
+import { trReason } from '../../lib/stored';
+import { useT } from '../../lib/i18n';
 
 export function VersionHistory({ ruleId }: { ruleId: number }) {
   const query = useQuery({
@@ -16,6 +18,7 @@ export function VersionHistory({ ruleId }: { ruleId: number }) {
 }
 
 function History({ versions }: { versions: RuleVersion[] }) {
+  const tx = useT();
   // versions: φθίνουσα σειρά (νεότερη πρώτη)
   // null = πάντα η νεότερη (ακολουθεί και τις νέες εκδόσεις)
   const [selectedNo, setSelectedNo] = useState<number | null>(null);
@@ -47,7 +50,7 @@ function History({ versions }: { versions: RuleVersion[] }) {
                   {timeAgo(v.createdAt)}
                 </span>
               </span>
-              <span className="history-item-reason">{v.reason}</span>
+              <span className="history-item-reason">{trReason(v.reason)}</span>
               <span className="history-item-author">{v.author}</span>
             </button>
           </li>
@@ -58,7 +61,7 @@ function History({ versions }: { versions: RuleVersion[] }) {
         <div className="history-detail-head">
           <div>
             <h3>
-              v{selected.version} · {selected.reason}
+              v{selected.version} · {trReason(selected.reason)}
             </h3>
             <p className="meta-muted">
               {selected.author} · {formatDateTime(selected.createdAt)}
@@ -68,16 +71,16 @@ function History({ versions }: { versions: RuleVersion[] }) {
             {view === 'diff' && versions.length > 1 && (
               <select
                 className="select select-pill"
-                aria-label="Σύγκριση με"
+                aria-label={tx('Σύγκριση με')}
                 value={baseNo}
                 onChange={(e) => setBaseNo(e.target.value === 'prev' ? 'prev' : Number(e.target.value))}
               >
-                <option value="prev">σε σχέση με την προηγούμενη</option>
+                <option value="prev">{tx('σε σχέση με την προηγούμενη')}</option>
                 {versions
                   .filter((v) => v.version !== selected.version)
                   .map((v) => (
                     <option key={v.id} value={v.version}>
-                      σε σχέση με v{v.version}
+                      {tx('σε σχέση με v{n}', { n: v.version })}
                     </option>
                   ))}
               </select>
@@ -100,7 +103,7 @@ function History({ versions }: { versions: RuleVersion[] }) {
           <VersionDiff
             before={base ?? { code: '', triggerCondition: null, actions: null }}
             after={selected}
-            label={base ? `v${base.version} → v${selected.version}` : `Πρώτη έκδοση · v${selected.version}`}
+            label={base ? `v${base.version} → v${selected.version}` : tx('Πρώτη έκδοση · v{n}', { n: selected.version })}
           />
         )}
       </div>

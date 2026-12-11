@@ -5,9 +5,11 @@ import { useAuth } from '../auth/AuthContext';
 import { Logo } from '../components/Layout';
 import { Button } from '../components/ui';
 import { useTitle } from '../lib/hooks';
+import { useT } from '../lib/i18n';
 
 export default function Login() {
-  useTitle('Σύνδεση');
+  const tx = useT();
+  useTitle(tx('Σύνδεση'));
   const { user, ready, login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -39,7 +41,7 @@ export default function Login() {
       <form className="login-card" onSubmit={submit}>
         <Logo size={56} />
         <h1>Dev Portal</h1>
-        <p className="login-sub">Συνδέσου για να συνεχίσεις.</p>
+        <p className="login-sub">{tx('Συνδέσου για να συνεχίσεις.')}</p>
 
         <div className="input-group">
           <input
@@ -54,8 +56,8 @@ export default function Login() {
           />
           <input
             type="password"
-            placeholder="Κωδικός"
-            aria-label="Κωδικός"
+            placeholder={tx('Κωδικός')}
+            aria-label={tx('Κωδικός')}
             autoComplete="current-password"
             required
             value={password}
@@ -70,7 +72,7 @@ export default function Login() {
         )}
 
         <Button type="submit" className="btn-block" busy={busy}>
-          Σύνδεση
+          {tx('Σύνδεση')}
         </Button>
       </form>
     </div>

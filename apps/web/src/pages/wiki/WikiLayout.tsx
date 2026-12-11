@@ -5,7 +5,7 @@ import { api } from '../../api/client';
 import type { WikiCategory, WikiSummary } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { Icon } from '../../components/ui';
-import { T, tr } from '../../lib/i18n';
+import { T, tr, useT } from '../../lib/i18n';
 import { MOD_KEY } from '../../lib/customer';
 import { useTitle } from '../../lib/hooks';
 import { ArticleSheet } from './WikiSheets';
@@ -26,6 +26,7 @@ const norm = (s: string) => s.toLocaleLowerCase('el').normalize('NFD').replace(/
  * Σε στενές οθόνες το sidebar φαίνεται μόνο στην αρχική του wiki.
  */
 export default function WikiLayout() {
+  const tx = useT();
   useTitle('Wiki');
   const { canEdit } = useAuth();
   const isIndex = useMatch({ path: '/wiki', end: true }) !== null;
@@ -44,7 +45,7 @@ export default function WikiLayout() {
           <h1 className="wiki-sidebar-title">Wiki</h1>
           <div className="search-field wiki-filter">
             <Icon name="search" size={14} />
-            <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Φίλτρο" aria-label="Φίλτρο wiki" />
+            <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={tx('Φίλτρο')} aria-label={tx('Φίλτρο')} />
             {filter && (
               <button type="button" className="search-clear" aria-label={tr('Καθαρισμός')} onClick={() => setFilter('')}>
                 <Icon name="close" size={12} />
@@ -58,7 +59,7 @@ export default function WikiLayout() {
             const items = articles.filter((a) => s.categories.includes(a.category));
             return (
               <div className="wiki-nav-section" key={s.title}>
-                <div className="wiki-nav-heading">{s.title}</div>
+                <div className="wiki-nav-heading">{tr(s.title)}</div>
                 {items.length ? (
                   items.map((a) => (
                     <NavLink key={a.id} to={`/wiki/${a.id}`} className={({ isActive }) => `wiki-nav-item${isActive ? ' active' : ''}`}>
@@ -66,14 +67,14 @@ export default function WikiLayout() {
                     </NavLink>
                   ))
                 ) : (
-                  <span className="wiki-nav-empty">{summary.isPending ? '…' : f ? '—' : 'Κανένα άρθρο'}</span>
+                  <span className="wiki-nav-empty">{summary.isPending ? '…' : f ? '—' : tx('Κανένα άρθρο')}</span>
                 )}
               </div>
             );
           })}
           {nothing && (
             <p className="wiki-nav-hint">
-              Για αναζήτηση μέσα στο περιεχόμενο και στα πεδία: <kbd className="kbd">{MOD_KEY} K</kbd>
+              {tx('Για αναζήτηση μέσα στο περιεχόμενο και στα πεδία:')} <kbd className="kbd">{MOD_KEY} K</kbd>
             </p>
           )}
         </nav>

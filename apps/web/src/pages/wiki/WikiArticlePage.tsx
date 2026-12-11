@@ -12,6 +12,7 @@ import { useIdParam, useTitle } from '../../lib/hooks';
 import NotFound from '../NotFound';
 import { CATEGORY_LABEL } from './wiki';
 import { ArticleSheet, DeleteSheet } from './WikiSheets';
+import { tr, useT } from '../../lib/i18n';
 
 type Section = 'all' | 'guide' | 'fields' | 'rules';
 const SECTIONS: Section[] = ['all', 'guide', 'fields', 'rules'];
@@ -23,6 +24,7 @@ export default function WikiArticlePage() {
 }
 
 function Article({ id }: { id: number }) {
+  const tx = useT();
   const { canEdit } = useAuth();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -56,7 +58,7 @@ function Article({ id }: { id: number }) {
         <div>
           <h1 className="wiki-pane-title">{a.title}</h1>
           <p className="wiki-article-meta" title={formatDateTime(a.updatedAt)}>
-            {CATEGORY_LABEL[a.category]} · ενημερώθηκε {timeAgo(a.updatedAt)}
+            {tr(CATEGORY_LABEL[a.category])} · {tx('ενημερώθηκε {when}', { when: timeAgo(a.updatedAt) })}
           </p>
         </div>
         {canEdit && (
@@ -89,28 +91,28 @@ function Article({ id }: { id: number }) {
 
       {show('guide') && (
         <section className="wiki-section">
-          {hasLinked && section === 'all' && <h2 className="wiki-section-title">Οδηγός</h2>}
-          <div className="wiki-body">{a.body.trim() ? <Markdown source={a.body} /> : <Empty title="Χωρίς κείμενο ακόμα" />}</div>
+          {hasLinked && section === 'all' && <h2 className="wiki-section-title">{tx('Οδηγός')}</h2>}
+          <div className="wiki-body">{a.body.trim() ? <Markdown source={a.body} /> : <Empty title={tx('Χωρίς κείμενο ακόμα')} />}</div>
         </section>
       )}
 
       {show('fields') && myclaim && (
         <section className="wiki-section">
-          <h2 className="wiki-section-title">Πεδία myClaim</h2>
+          <h2 className="wiki-section-title">{tx('Πεδία myClaim')}</h2>
           <CodeView code={myclaim} label="myClaim" />
         </section>
       )}
 
       {show('fields') && wedat && (
         <section className="wiki-section">
-          <h2 className="wiki-section-title">Πεδία weDAT</h2>
+          <h2 className="wiki-section-title">{tx('Πεδία weDAT')}</h2>
           <CodeView code={wedat} label="weDAT" />
         </section>
       )}
 
       {show('rules') && hasRules && (
         <section className="wiki-section">
-          <h2 className="wiki-section-title">Απαιτούμενα Rules</h2>
+          <h2 className="wiki-section-title">{tx('Απαιτούμενα Rules')}</h2>
           <ul className="list">
             {a.rules.map((r) => (
               <li key={r.id}>

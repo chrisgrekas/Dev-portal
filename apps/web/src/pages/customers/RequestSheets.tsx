@@ -7,6 +7,7 @@ import type { CustomerRef, CustomerRequest, RequestStatus } from '../../api/type
 import { useAuth } from '../../auth/AuthContext';
 import { Sheet } from '../../components/Sheet';
 import { Badge, Button, Field, Segmented } from '../../components/ui';
+import { useT } from '../../lib/i18n';
 
 function useInvalidateRequests(customerNumber: string) {
   const qc = useQueryClient();
@@ -185,6 +186,7 @@ export function RequestWorkflowSheet({ customerNumber, request, onClose }: { cus
 
 /** Status στην κάρτα: badge για viewers, γρήγορη αλλαγή για editors (χωρίς αιτιολογία — τη γράφει ο server). */
 export function RequestStatusControl({ customerNumber, request, canEdit }: { customerNumber: string; request: CustomerRequest; canEdit: boolean }) {
+  const tx = useT();
   const invalidate = useInvalidateRequests(customerNumber);
   const m = useMutation({
     mutationFn: (status: RequestStatus) => api(`/customer-requests/${request.id}`, { method: 'PATCH', body: { status } }),
@@ -195,8 +197,8 @@ export function RequestStatusControl({ customerNumber, request, canEdit }: { cus
   return (
     <select
       className={`badge badge-${meta.tone} status-select`}
-      aria-label={`Κατάσταση: ${meta.label}`}
-      title={m.error ? 'Η αλλαγή δεν αποθηκεύτηκε' : 'Αλλαγή κατάστασης'}
+      aria-label={tx('Κατάσταση: {x}', { x: meta.label })}
+      title={m.error ? tx('Η αλλαγή δεν αποθηκεύτηκε') : tx('Αλλαγή κατάστασης')}
       value={meta.value}
       disabled={m.isPending}
       onChange={(e) => m.mutate(e.target.value as RequestStatus)}

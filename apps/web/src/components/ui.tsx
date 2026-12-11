@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { ApiError, errorMessage } from '../api/client';
 import { useDebounced } from '../lib/hooks';
-import { tr, trNode, useLang } from '../lib/i18n';
+import { formatNumber } from '../lib/format';
+import { tr, trNode, useLang, useT } from '../lib/i18n';
 
 // ---------- Icons (SF Symbols-like, stroke) ----------
 const PATHS = {
@@ -197,19 +198,21 @@ export function Field({ label, hint, htmlFor, children }: { label: string; hint?
 
 // ---------- States ----------
 export function Loading() {
+  const tx = useT();
   return (
-    <div className="state state-loading" role="status" aria-label="Φόρτωση">
+    <div className="state state-loading" role="status" aria-label={tx('Φόρτωση')}>
       <span className="spinner" />
     </div>
   );
 }
 
 export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
+  const tx = useT();
   const notFound = error instanceof ApiError && error.status === 404;
   return (
     <div className="state">
-      <p className="state-title">{notFound ? 'Δεν βρέθηκε' : 'Δεν ήταν δυνατή η φόρτωση'}</p>
-      <p className="state-text">{notFound ? 'Ίσως διαγράφηκε ή ο σύνδεσμος είναι λάθος.' : errorMessage(error)}</p>
+      <p className="state-title">{notFound ? tx('Δεν βρέθηκε') : tx('Δεν ήταν δυνατή η φόρτωση')}</p>
+      <p className="state-text">{notFound ? tx('Ίσως διαγράφηκε ή ο σύνδεσμος είναι λάθος.') : errorMessage(error)}</p>
       {onRetry && !notFound && (
         <Button variant="secondary" size="sm" onClick={onRetry}>
           Δοκίμασε ξανά
@@ -237,14 +240,15 @@ export function Resource<T>({ query, children }: { query: UseQueryResult<T>; chi
 
 // ---------- Lists ----------
 export function Pagination({ page, pageSize, total, onPage }: { page: number; pageSize: number; total: number; onPage: (p: number) => void }) {
+  const tx = useT();
   if (total <= pageSize) return null;
   const last = Math.ceil(total / pageSize);
   const from = (page - 1) * pageSize + 1;
   const to = Math.min(total, page * pageSize);
   return (
-    <nav className="pagination" aria-label="Σελίδες">
+    <nav className="pagination" aria-label={tx('Σελίδες')}>
       <span>
-        {from}–{to} από {total.toLocaleString('el-GR')}
+        {tx('{from}–{to} από {total}', { from, to, total: formatNumber(total) })}
       </span>
       <div className="pagination-buttons">
         <IconButton icon="back" label="Προηγούμενη σελίδα" disabled={page <= 1} onClick={() => onPage(page - 1)} />

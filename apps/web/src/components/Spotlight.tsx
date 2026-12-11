@@ -8,13 +8,14 @@ import { CUSTOMER_NUMBER_RE, readRecent } from '../lib/customer';
 import { useDebounced } from '../lib/hooks';
 import { CATEGORY_LABEL } from '../pages/wiki/wiki';
 import { Icon } from './ui';
+import { msg, tr, useT } from '../lib/i18n';
 
 type Item = { key: string; group: string; label: ReactNode; sub?: ReactNode; path?: string; go: () => void };
 
 const pathText = ({ path, morePaths }: SearchHit) =>
   path
-    ? [path.customer?.name ?? 'Χωρίς πελάτη', ...path.parts].join(' › ') + (morePaths ? ` · +${morePaths} ακόμα` : '')
-    : 'Χωρίς πελάτη';
+    ? [path.customer?.name ?? msg('Χωρίς πελάτη'), ...path.parts].join(' › ') + (morePaths ? ` · ${msg('+{n} ακόμα', { n: morePaths })}` : '')
+    : msg('Χωρίς πελάτη');
 
 /**
  * Global Spotlight (⌘K / Ctrl+K): πελάτες (7ψήφιο ή όνομα), rulesets και rules με τη διαδρομή τους,
@@ -22,6 +23,7 @@ const pathText = ({ path, morePaths }: SearchHit) =>
  * ↑ ↓ για επιλογή, Enter για άνοιγμα, Esc για κλείσιμο.
  */
 export function Spotlight({ onClose }: { onClose: () => void }) {
+  const tx = useT();
   const navigate = useNavigate();
   const location = useLocation();
   // ο πελάτης που είναι ανοιχτός (σελίδα του ή ?c=…): η δική του διαδρομή εμφανίζεται πρώτη
@@ -60,7 +62,7 @@ export function Spotlight({ onClose }: { onClose: () => void }) {
     if (!term) {
       return readRecent().map((c) => ({
         key: `r${c.customerNumber}`,
-        group: 'Πρόσφατοι πελάτες',
+        group: tx('Πρόσφατοι πελάτες'),
         label: c.name,
         sub: <span className="mono">{c.customerNumber}</span>,
         go: () => go(`/customers/${c.customerNumber}`),
@@ -72,7 +74,7 @@ export function Spotlight({ onClose }: { onClose: () => void }) {
     (res?.customers ?? []).forEach((c) =>
       out.push({
         key: `c${c.id}`,
-        group: 'Πελάτες',
+        group: tx('Πελάτες'),
         label: c.name,
         sub: <span className="mono">{c.customerNumber}</span>,
         go: () => go(`/customers/${c.customerNumber}`),
@@ -81,8 +83,8 @@ export function Spotlight({ onClose }: { onClose: () => void }) {
     if (exact && res && !res.customers.some((c) => c.customerNumber === term)) {
       out.push(
         canEdit
-          ? { key: 'new', group: 'Πελάτες', label: `Δημιουργία πελάτη ${term}`, sub: 'Νέος', go: () => go(`/?new=${term}`) }
-          : { key: 'none', group: 'Πελάτες', label: `Δεν υπάρχει πελάτης ${term}`, go: () => undefined },
+          ? { key: 'new', group: tx('Πελάτες'), label: tx('Δημιουργία πελάτη {n}', { n: term }), sub: tx('Νέος'), go: () => go(`/?new=${term}`) }
+          : { key: 'none', group: tx('Πελάτες'), label: tx('Δεν υπάρχει πελάτης {n}', { n: term }), go: () => undefined },
       );
     }
     const hit = (kind: 'rulesets' | 'rules', group: string) => (h: SearchHit) =>
@@ -97,7 +99,7 @@ export function Spotlight({ onClose }: { onClose: () => void }) {
     (res?.rulesets ?? []).forEach(hit('rulesets', 'Rulesets'));
     (res?.rules ?? []).forEach(hit('rules', 'Rules'));
     (res?.articles ?? []).forEach((a) =>
-      out.push({ key: `a${a.id}`, group: 'Wiki', label: a.title, sub: CATEGORY_LABEL[a.category], go: () => go(`/wiki/${a.id}`) }),
+      out.push({ key: `a${a.id}`, group: 'Wiki', label: a.title, sub: tr(CATEGORY_LABEL[a.category]), go: () => go(`/wiki/${a.id}`) }),
     );
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -119,7 +121,7 @@ export function Spotlight({ onClose }: { onClose: () => void }) {
     <dialog
       ref={dialogRef}
       className="spotlight"
-      aria-label="Αναζήτηση"
+      aria-label={tx('Αναζήτηση')}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
@@ -133,8 +135,8 @@ export function Spotlight({ onClose }: { onClose: () => void }) {
         <input
           autoFocus
           value={q}
-          placeholder="Πελάτης, rule, ruleset, status ή άρθρο"
-          aria-label="Αναζήτηση"
+          placeholder={tx('Πελάτης, rule, ruleset, status ή άρθρο')}
+          aria-label={tx('Αναζήτηση')}
           spellCheck={false}
           autoComplete="off"
           onChange={(e) => {
@@ -190,20 +192,20 @@ export function Spotlight({ onClose }: { onClose: () => void }) {
             </div>
           );
         })}
-        {term && !pending && items.length === 0 && <div className="spotlight-empty">Κανένα αποτέλεσμα για «{term}»</div>}
-        {!term && items.length === 0 && <div className="spotlight-empty">Γράψε πελάτη, rule, ruleset, status ή άρθρο.</div>}
+        {term && !pending && items.length === 0 && <div className="spotlight-empty">{tx('Κανένα αποτέλεσμα για «{q}»', { q: term })}</div>}
+        {!term && items.length === 0 && <div className="spotlight-empty">{tx('Γράψε πελάτη, rule, ruleset, status ή άρθρο.')}</div>}
       </div>
 
       <div className="spotlight-footer">
         <span>
           <kbd className="kbd">↑</kbd>
-          <kbd className="kbd">↓</kbd> επιλογή
+          <kbd className="kbd">↓</kbd> {tx('επιλογή')}
         </span>
         <span>
-          <kbd className="kbd">↵</kbd> άνοιγμα
+          <kbd className="kbd">↵</kbd> {tx('άνοιγμα')}
         </span>
         <span>
-          <kbd className="kbd">esc</kbd> κλείσιμο
+          <kbd className="kbd">esc</kbd> {tx('κλείσιμο')}
         </span>
       </div>
     </dialog>

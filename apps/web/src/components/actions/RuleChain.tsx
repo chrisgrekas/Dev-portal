@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { tr } from '../../lib/i18n';
+import { tr, useT } from '../../lib/i18n';
 import { Link } from 'react-router-dom';
 import type { RuleChainRef } from '../../api/types';
 import { useCustomerContext } from '../../lib/customer';
@@ -7,6 +7,7 @@ import { useCustomerContext } from '../../lib/customer';
 const VISIBLE = 3;
 
 function Pills({ rules, incoming }: { rules: RuleChainRef[]; incoming?: boolean }) {
+  const tx = useT();
   const ctx = useCustomerContext();
   const [expanded, setExpanded] = useState(false);
   if (!rules.length) return <span className="chain-none">—</span>;
@@ -18,7 +19,12 @@ function Pills({ rules, incoming }: { rules: RuleChainRef[]; incoming?: boolean 
         // μονο απο FAIL: η κληση γινεται μονο οταν ΔΕΝ καλυπτονται τα κριτηρια (του rule που καλει)
         const failOnly = r.branches?.length > 0 && !r.branches.includes('pass');
         const title = failOnly
-          ? `${r.name} — ${incoming ? 'το καλεί' : 'καλείται'} μόνο όταν ΔΕΝ καλύπτονται τα κριτήρια (FAIL)`
+          ? tx(
+              incoming
+                ? '{name} — το καλεί μόνο όταν ΔΕΝ καλύπτονται τα κριτήρια (FAIL)'
+                : '{name} — καλείται μόνο όταν ΔΕΝ καλύπτονται τα κριτήρια (FAIL)',
+              { name: r.name },
+            )
           : r.name;
         return (
           <Link key={r.id} to={ctx.link(`/rules/${r.id}`)} className="chain-pill mono" title={title}>
@@ -41,11 +47,12 @@ function Pills({ rules, incoming }: { rules: RuleChainRef[]; incoming?: boolean 
  * Δεν πιάνει καθόλου χώρο όταν δεν υπάρχουν συνδέσεις.
  */
 export function RuleChain({ name, calls, calledBy }: { name: string; calls: RuleChainRef[]; calledBy: RuleChainRef[] }) {
+  const tx = useT();
   if (!calls.length && !calledBy.length) return null;
   return (
-    <nav className="rule-chain" aria-label="Αλυσίδα εκτέλεσης">
+    <nav className="rule-chain" aria-label={tx('Αλυσίδα εκτέλεσης')}>
       <div className="chain-zone chain-in">
-        <span className="chain-label">← Καλείται από</span>
+        <span className="chain-label">{tx('← Καλείται από')}</span>
         <Pills rules={calledBy} incoming />
       </div>
       <div className="chain-zone chain-current">
@@ -54,7 +61,7 @@ export function RuleChain({ name, calls, calledBy }: { name: string; calls: Rule
         </span>
       </div>
       <div className="chain-zone chain-out">
-        <span className="chain-label">Καλεί →</span>
+        <span className="chain-label">{tx('Καλεί →')}</span>
         <Pills rules={calls} />
       </div>
     </nav>

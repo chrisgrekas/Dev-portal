@@ -7,9 +7,10 @@ import { useAuth } from '../../auth/AuthContext';
 import { useCustomerContext } from '../../lib/customer';
 import { Chip } from '../../components/Pickers';
 import { Badge, Button, Empty, ErrorState, Icon, IconButton, Loading, PageHeader, Resource, Section, Segmented } from '../../components/ui';
-import { T, tr } from '../../lib/i18n';
+import { T, useT } from '../../lib/i18n';
 import { WorkflowDiagram, type DiagramHandle, type StepPosition } from '../../components/WorkflowDiagram';
 import { downloadBlob } from '../../lib/download';
+import { trWorkflowRole } from '../../lib/stored';
 import { useIdParam, useTitle } from '../../lib/hooks';
 import NotFound from '../NotFound';
 import { DeleteStepSheet, DeleteWorkflowSheet, StepSheet, TransitionRolesSheet, TransitionSheet, WorkflowSheet } from './WorkflowSheets';
@@ -26,6 +27,7 @@ export default function WorkflowDetail() {
 }
 
 function WorkflowPage({ id }: { id: number }) {
+  const tx = useT();
   const { canEdit } = useAuth();
   const ctx = useCustomerContext();
   const [params, setParams] = useSearchParams();
@@ -59,7 +61,7 @@ function WorkflowPage({ id }: { id: number }) {
   const wf = wfQuery.data;
   // Workflow αιτήματος πελάτη: πίσω στα Αιτήματα του πελάτη (δεν υπάρχει στα Workflows).
   const requestLink = wf.request ? `/customers/${wf.request.customer.customerNumber}?tab=requests` : null;
-  const back = wf.request ? { to: requestLink!, label: `${wf.request.customer.name} · Αιτήματα` } : ctx.back;
+  const back = wf.request ? { to: requestLink!, label: tx('{name} · Αιτήματα', { name: wf.request.customer.name }) } : ctx.back;
 
   return (
     <>
@@ -102,20 +104,20 @@ function WorkflowPage({ id }: { id: number }) {
       {exportMd.isError && <ErrorState error={exportMd.error} onRetry={() => exportMd.mutate()} />}
 
       <div className={`trigger-card${wf.trigger ? '' : ' missing'}`}>
-        <span className="trigger-label">Πότε ενεργοποιείται</span>
+        <span className="trigger-label">{tx('Πότε ενεργοποιείται')}</span>
         <p className="trigger-text">
-          {wf.trigger ?? (canEdit ? 'Δεν έχει οριστεί — πάτα «Επεξεργασία» για να το συμπληρώσεις.' : 'Δεν έχει οριστεί.')}
+          {wf.trigger ?? (canEdit ? tx('Δεν έχει οριστεί — πάτα «Επεξεργασία» για να το συμπληρώσεις.') : tx('Δεν έχει οριστεί.'))}
         </p>
       </div>
 
       <dl className="meta">
         <div>
-          <dt>Περιβάλλον</dt>
+          <dt>{tx('Περιβάλλον')}</dt>
           <dd>{wf.environment ? <Chip>{wf.environment.name}</Chip> : '—'}</dd>
         </div>
         {wf.request ? (
           <div>
-            <dt>Αίτημα πελάτη</dt>
+            <dt>{tx('Αίτημα πελάτη')}</dt>
             <dd>
               <Link to={requestLink!}>{wf.request.title}</Link>
               <span className="meta-muted"> · {wf.request.customer.name}</span>
@@ -123,18 +125,18 @@ function WorkflowPage({ id }: { id: number }) {
           </div>
         ) : (
           <div>
-            <dt>Πελάτες</dt>
+            <dt>{tx('Πελάτες')}</dt>
             <dd>{wf.customers.length ? wf.customers.map((c) => <Chip key={c.id}>{c.name}</Chip>) : '—'}</dd>
           </div>
         )}
         <div>
-          <dt>Βήματα</dt>
+          <dt>{tx('Βήματα')}</dt>
           <dd>{wf.steps.length}</dd>
         </div>
       </dl>
 
       <Section
-        title="Ροή"
+        title={tx('Ροή')}
         actions={
           <div className="section-actions">
             {canEdit && (
@@ -164,7 +166,7 @@ function WorkflowPage({ id }: { id: number }) {
         <Resource query={graphQuery}>
           {(g) =>
             g.nodes.length === 0 ? (
-              <Empty title="Δεν υπάρχουν βήματα ακόμα" />
+              <Empty title={tx('Δεν υπάρχουν βήματα ακόμα')} />
             ) : view === 'diagram' ? (
               <DiagramView graph={g} handle={diagram} />
             ) : (
@@ -187,6 +189,7 @@ function WorkflowPage({ id }: { id: number }) {
 
 // ---------- Διάγραμμα + λεπτομέρειες επιλεγμένου βήματος ----------
 function DiagramView({ graph, handle }: { graph: WorkflowGraph; handle: Ref<DiagramHandle> }) {
+  const tx = useT();
   const { canEdit } = useAuth();
   const ctx = useCustomerContext();
   const qc = useQueryClient();
@@ -238,9 +241,9 @@ function DiagramView({ graph, handle }: { graph: WorkflowGraph; handle: Ref<Diag
           at={menu}
           onClose={() => setMenu(null)}
           items={[
-            { label: 'Rules του βήματος', onClick: () => setSelectedId(menu.id) },
-            { label: 'Επεξεργασία', icon: 'edit', onClick: () => setAction({ kind: 'edit', id: menu.id }) },
-            { label: 'Διαγραφή', icon: 'trash', danger: true, onClick: () => setAction({ kind: 'delete', id: menu.id }) },
+            { label: tx('Rules του βήματος'), onClick: () => setSelectedId(menu.id) },
+            { label: tx('Επεξεργασία'), icon: 'edit', onClick: () => setAction({ kind: 'edit', id: menu.id }) },
+            { label: tx('Διαγραφή'), icon: 'trash', danger: true, onClick: () => setAction({ kind: 'delete', id: menu.id }) },
           ]}
         />
       )}
@@ -258,25 +261,25 @@ function DiagramView({ graph, handle }: { graph: WorkflowGraph; handle: Ref<Diag
       )}
       <div className="wf-legend">
         <span>
-          <i className="wf-key wf-key-terminal" /> Αρχή / τέλος
+          <i className="wf-key wf-key-terminal" /> {tx('Αρχή / τέλος')}
         </span>
         <span>
-          <i className="wf-key wf-key-process" /> Βήμα
+          <i className="wf-key wf-key-process" /> {tx('Βήμα')}
         </span>
         <span>
-          <i className="wf-key wf-key-decision" /> Απόφαση
+          <i className="wf-key wf-key-decision" /> {tx('Απόφαση')}
         </span>
         <span>
-          <i className="wf-key wf-key-back" /> Επιστροφή
+          <i className="wf-key wf-key-back" /> {tx('Επιστροφή')}
         </span>
         <span className="wf-legend-hint">
           {layout.isError
-            ? 'Η νέα θέση δεν αποθηκεύτηκε'
+            ? tx('Η νέα θέση δεν αποθηκεύτηκε')
             : connect.isError
-              ? 'Η μετάβαση δεν δημιουργήθηκε'
+              ? tx('Η μετάβαση δεν δημιουργήθηκε')
               : canEdit
-              ? 'Κλικ: rules · σύρε το βήμα για μετακίνηση · σύρε από μια τελεία σε άλλο βήμα για μετάβαση · δεξί κλικ: επεξεργασία / διαγραφή'
-              : 'Πάτα ένα βήμα για να δεις τα rules του'}
+              ? tx('Κλικ: rules · σύρε το βήμα για μετακίνηση · σύρε από μια τελεία σε άλλο βήμα για μετάβαση · δεξί κλικ: επεξεργασία / διαγραφή')
+              : tx('Πάτα ένα βήμα για να δεις τα rules του')}
         </span>
       </div>
       {selected && <StepPanel node={selected} graph={graph} onClose={() => setSelectedId(null)} />}
@@ -288,6 +291,7 @@ type Edge = WorkflowGraph['edges'][number];
 
 /** Επόμενες καταστάσεις με τους ρόλους τους. Με onEdit, κλικ σε μία → αλλαγή ρόλων. */
 function Transitions({ node, graph, onEdit }: { node: GraphNode; graph: WorkflowGraph; onEdit?: (e: Edge) => void }) {
+  const tx = useT();
   const names = new Map(graph.nodes.map((n) => [n.id, n.name]));
   const position = new Map(graph.nodes.map((n, i) => [n.id, i]));
   const here = position.get(node.id) ?? 0;
@@ -303,11 +307,11 @@ function Transitions({ node, graph, onEdit }: { node: GraphNode; graph: Workflow
             <Icon name={back ? 'loop' : 'arrow'} size={13} />
             {names.get(e.target) ?? `#${e.target}`}
             {e.label && <span className="flow-transition-label">{e.label}</span>}
-            {e.roles.length > 0 && <span className="flow-transition-roles">{e.roles.join(', ')}</span>}
+            {e.roles.length > 0 && <span className="flow-transition-roles">{e.roles.map(trWorkflowRole).join(', ')}</span>}
           </>
         );
         return onEdit ? (
-          <button key={e.id} type="button" className={className} title={tr('Αλλαγή ρόλων')} onClick={() => onEdit(e)}>
+          <button key={e.id} type="button" className={className} title={tx('Αλλαγή ρόλων')} onClick={() => onEdit(e)}>
             {content}
           </button>
         ) : (
@@ -321,8 +325,9 @@ function Transitions({ node, graph, onEdit }: { node: GraphNode; graph: Workflow
 }
 
 function StepRulesets({ node }: { node: GraphNode }) {
+  const tx = useT();
   const ctx = useCustomerContext();
-  if (node.rulesets.length === 0) return <p className="meta-muted flow-empty">Κανένα ruleset σε αυτό το βήμα</p>;
+  if (node.rulesets.length === 0) return <p className="meta-muted flow-empty">{tx('Κανένα ruleset σε αυτό το βήμα')}</p>;
   return (
     <div className="flow-rulesets">
       {node.rulesets.map((rs) => (
@@ -346,7 +351,7 @@ function StepRulesets({ node }: { node: GraphNode }) {
               ))}
             </ol>
           ) : (
-            <span className="meta-muted">χωρίς rules</span>
+            <span className="meta-muted">{tx('χωρίς rules')}</span>
           )}
         </div>
       ))}
@@ -409,6 +414,7 @@ function StepPanel({ node, graph, onClose }: { node: GraphNode; graph: WorkflowG
 
 // ---------- Λίστα (κάθετη ροή) ----------
 function Flow({ graph }: { graph: WorkflowGraph }) {
+  const tx = useT();
   // ?step=… → τονίζεται και φέρνεται στην οθόνη
   const [params] = useSearchParams();
   const focus = Number(params.get('step')) || null;
@@ -435,7 +441,7 @@ function Flow({ graph }: { graph: WorkflowGraph }) {
       ))}
       {graph.edges.length === 0 && graph.nodes.length > 1 && (
         <li className="flow-note">
-          <Badge tone="orange">Δεν έχουν οριστεί μεταβάσεις</Badge>
+          <Badge tone="orange">{tx('Δεν έχουν οριστεί μεταβάσεις')}</Badge>
         </li>
       )}
     </ol>

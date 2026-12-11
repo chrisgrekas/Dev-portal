@@ -8,6 +8,7 @@ import { CustomerSheet } from '../components/CustomerSheet';
 import { Icon } from '../components/ui';
 import { CUSTOMER_NUMBER_RE, MOD_KEY, readRecent } from '../lib/customer';
 import { useDebounced, useTitle } from '../lib/hooks';
+import { useT } from '../lib/i18n';
 
 type Option = { key: string; customer?: Pick<Customer, 'customerNumber' | 'name'>; createNumber?: string; missingNumber?: string };
 
@@ -15,7 +16,8 @@ const findCustomers = (q: string) =>
   api<Page<Customer>>('/customers', { query: { search: q, pageSize: 8 } }).then((r) => r.items);
 
 export default function Home() {
-  useTitle('Πελάτες');
+  const tx = useT();
+  useTitle(tx('Πελάτες'));
   const { canEdit } = useAuth();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -76,8 +78,8 @@ export default function Home() {
 
   return (
     <div className="home">
-      <h1 className="home-title">Βρες πελάτη</h1>
-      <p className="home-sub">Workflows, rules και rulesets — όλα ανά πελάτη.</p>
+      <h1 className="home-title">{tx('Βρες πελάτη')}</h1>
+      <p className="home-sub">{tx('Workflows, rules και rulesets — όλα ανά πελάτη.')}</p>
 
       <div className="hero-search">
         <div className="search-field">
@@ -86,8 +88,8 @@ export default function Home() {
             ref={inputRef}
             autoFocus
             value={q}
-            placeholder="Αριθμός πελάτη (7 ψηφία) ή όνομα"
-            aria-label="Αναζήτηση πελάτη"
+            placeholder={tx('Αριθμός πελάτη (7 ψηφία) ή όνομα')}
+            aria-label={tx('Αναζήτηση πελάτη')}
             role="combobox"
             aria-expanded={open && options.length > 0}
             aria-controls={listId}
@@ -144,22 +146,22 @@ export default function Home() {
                 {o.createNumber && (
                   <span className="customer-menu-create">
                     <Icon name="plus" size={14} />
-                    Δημιουργία πελάτη <span className="mono">{o.createNumber}</span>
+                    {tx('Δημιουργία πελάτη {n}', { n: o.createNumber })}
                   </span>
                 )}
-                {o.missingNumber && <span>Δεν υπάρχει πελάτης {o.missingNumber}</span>}
+                {o.missingNumber && <span>{tx('Δεν υπάρχει πελάτης {n}', { n: o.missingNumber })}</span>}
               </li>
             ))}
           </ul>
         )}
       </div>
       <p className="home-shortcut">
-        Από οποιαδήποτε σελίδα: <kbd className="kbd">{MOD_KEY} K</kbd>
+        {tx('Από οποιαδήποτε σελίδα:')} <kbd className="kbd">{MOD_KEY} K</kbd>
       </p>
 
       {recent.length > 0 && (
         <section className="home-recent">
-          <h2 className="day-title">Πρόσφατοι</h2>
+          <h2 className="day-title">{tx('Πρόσφατοι')}</h2>
           <div className="recent-grid">
             {recent.map((c) => (
               <Link key={c.customerNumber} to={`/customers/${c.customerNumber}`} className="recent-card">

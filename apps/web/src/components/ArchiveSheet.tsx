@@ -4,6 +4,7 @@ import { api } from '../api/client';
 import { Sheet } from './Sheet';
 import { Button, Field } from './ui';
 import { formatDateTime } from '../lib/format';
+import { useT } from '../lib/i18n';
 
 /**
  * «Διαγραφή» (αρχειοθέτηση) και επαναφορά rule ή ruleset. Τίποτα δεν σβήνεται: κρύβεται από λίστες, αναζήτηση,
@@ -74,11 +75,17 @@ export function ArchiveSheet({
 
 /** Μπάρα στη σελίδα αρχειοθετημένου rule / ruleset. */
 export function ArchivedBanner({ kind, archivedAt, onRestore }: { kind: 'rule' | 'ruleset'; archivedAt: string; onRestore?: () => void }) {
+  const tx = useT();
   return (
     <div className="archived-banner" role="status">
       <span>
-        <strong>Διαγραμμένο</strong> στις {formatDateTime(archivedAt)}. Δεν φαίνεται πουθενά αλλού
-        στο portal· {kind === 'rule' ? 'οι εκδόσεις και οι συνδέσεις του μένουν' : 'οι συνδέσεις του μένουν'}.
+        <strong>{tx('Διαγραμμένο')}</strong>{' '}
+        {tx(
+          kind === 'rule'
+            ? 'στις {when}. Δεν φαίνεται πουθενά αλλού στο portal· οι εκδόσεις και οι συνδέσεις του μένουν.'
+            : 'στις {when}. Δεν φαίνεται πουθενά αλλού στο portal· οι συνδέσεις του μένουν.',
+          { when: formatDateTime(archivedAt) },
+        )}
       </span>
       {onRestore && (
         <Button variant="secondary" onClick={onRestore}>

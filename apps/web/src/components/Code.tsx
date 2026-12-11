@@ -1,7 +1,7 @@
 import { KeyboardEvent, ReactNode, useEffect, useMemo, useState } from 'react';
 import { diffLines } from 'diff';
 import { Icon } from './ui';
-import { T, tr } from '../lib/i18n';
+import { T, tr, useT } from '../lib/i18n';
 
 /** [copied, copy] — το copied γίνεται true για ~1.6s μετά από επιτυχή αντιγραφή. */
 export function useCopy(): [boolean, (text: string) => void] {
@@ -196,6 +196,7 @@ function fold(rows: Row[]): Item[] {
 }
 
 export function DiffView({ oldText, newText, label }: { oldText: string; newText: string; label?: ReactNode }) {
+  const tx = useT();
   const rows = useMemo(() => buildRows(oldText, newText), [oldText, newText]);
   const items = useMemo(() => fold(rows), [rows]);
   const [open, setOpen] = useState<Set<number>>(new Set());
@@ -225,7 +226,7 @@ export function DiffView({ oldText, newText, label }: { oldText: string; newText
         </span>
       </div>
       {added + removed === 0 ? (
-        <div className="diff-empty">Καμία διαφορά</div>
+        <div className="diff-empty">{tx('Καμία διαφορά')}</div>
       ) : (
         <pre className="code-view diff-view">
           <code>
@@ -241,7 +242,7 @@ export function DiffView({ oldText, newText, label }: { oldText: string; newText
                   className="diff-fold"
                   onClick={() => setOpen((s) => new Set(s).add(it.id))}
                 >
-                  ⋯ {it.rows.length} αμετάβλητες γραμμές
+                  {tx('⋯ {n} αμετάβλητες γραμμές', { n: it.rows.length })}
                 </button>
               ),
             )}

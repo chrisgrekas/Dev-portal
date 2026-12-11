@@ -5,6 +5,7 @@ import type { CustomerDescription as Description, CustomerOverview } from '../..
 import { Markdown } from '../../components/Markdown';
 import { Button, Empty, Icon, Segmented } from '../../components/ui';
 import { formatDateTime, timeAgo } from '../../lib/format';
+import { useT } from '../../lib/i18n';
 
 const MAX_CHARS = 100_000; // ίδιο με MAX.description στο API
 const MAX_FILE = 5 * 1024 * 1024;
@@ -30,6 +31,7 @@ export function CustomerDescription({
   /** για να ρωτήσει η σελίδα πριν αλλάξει tab όσο υπάρχουν μη αποθηκευμένες αλλαγές */
   onDirtyChange?: (dirty: boolean) => void;
 }) {
+  const tx = useT();
   const qc = useQueryClient();
   const key = ['customer', customer.customerNumber];
   const [base, setBase] = useState<Base | null>(null); // null = ανάγνωση
@@ -149,8 +151,9 @@ export function CustomerDescription({
   );
   const meta = customer.descriptionUpdatedAt && (
     <span className="desc-meta" title={formatDateTime(customer.descriptionUpdatedAt)}>
-      Τελευταία αλλαγή {customer.descriptionUpdatedBy ? `από ${customer.descriptionUpdatedBy} ` : ''}
-      {timeAgo(customer.descriptionUpdatedAt)}
+      {customer.descriptionUpdatedBy
+        ? tx('Τελευταία αλλαγή από {who} {when}', { who: customer.descriptionUpdatedBy, when: timeAgo(customer.descriptionUpdatedAt) })
+        : tx('Τελευταία αλλαγή {when}', { when: timeAgo(customer.descriptionUpdatedAt) })}
     </span>
   );
 
@@ -160,7 +163,7 @@ export function CustomerDescription({
       return (
         <div className="desc">
           {fileInput}
-          <Empty title="Δεν υπάρχει ακόμα περιγραφή για αυτόν τον πελάτη.">
+          <Empty title={tx('Δεν υπάρχει ακόμα περιγραφή για αυτόν τον πελάτη.')}>
             {canEdit && (
               <div className="desc-empty-actions">
                 <Button size="sm" onClick={() => startEdit()}>
@@ -281,7 +284,7 @@ export function CustomerDescription({
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
         />
-        <div className="markdown-preview desc-preview">{draft.trim() ? <Markdown source={draft} /> : <Empty title="Κενή περιγραφή" />}</div>
+        <div className="markdown-preview desc-preview">{draft.trim() ? <Markdown source={draft} /> : <Empty title={tx('Κενή περιγραφή')} />}</div>
       </div>
       <p className="desc-hint">Markdown: ## τίτλοι, **έντονα**, λίστες, πίνακες, ```κώδικας```. Ctrl/⌘+S για αποθήκευση.</p>
     </div>

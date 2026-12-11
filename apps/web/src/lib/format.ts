@@ -1,4 +1,5 @@
 import type { CustomerType, Role } from '../api/types';
+import { getLang, msg, type Lang } from './i18n';
 
 /** Ρόλος πελάτη — με τη σειρά που εμφανίζεται στο UI. */
 export const CUSTOMER_TYPES: CustomerType[] = ['fleet', 'manufacturer', 'expert', 'insurance', 'bodyshop', 'other_partner'];
@@ -12,21 +13,20 @@ export const CUSTOMER_TYPE_LABEL: Record<CustomerType, string> = {
 };
 
 // Πάντα 24ωρη ώρα (π.χ. 21:46), χωρίς π.μ./μ.μ.
-const dateTime = new Intl.DateTimeFormat('el-GR', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
+const LOCALES: Record<Lang, string> = { el: 'el-GR', en: 'en-GB', it: 'it-IT', de: 'de-DE', fr: 'fr-FR', es: 'es-ES' };
+const formatters = (locale: string) => ({
+  dateTime: new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
+  day: new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
+  time: new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
+  relative: new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }),
 });
-const day = new Intl.DateTimeFormat('el-GR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-const time = new Intl.DateTimeFormat('el-GR', { hour: '2-digit', minute: '2-digit', hour12: false });
-const relative = new Intl.RelativeTimeFormat('el', { numeric: 'auto' });
+const cache: Partial<Record<Lang, ReturnType<typeof formatters>>> = {};
+/** Οι μορφές της τρέχουσας γλώσσας· φτιάχνονται μία φορά η καθεμία. */
+const fmt = () => (cache[getLang()] ??= formatters(LOCALES[getLang()]));
 
-export const formatDateTime = (iso: string) => dateTime.format(new Date(iso));
-export const formatDay = (iso: string) => day.format(new Date(iso));
-export const formatTime = (iso: string) => time.format(new Date(iso));
+export const formatDateTime = (iso: string) => fmt().dateTime.format(new Date(iso));
+export const formatDay = (iso: string) => fmt().day.format(new Date(iso));
+export const formatTime = (iso: string) => fmt().time.format(new Date(iso));
 export const dayKey = (iso: string) => new Date(iso).toDateString();
 
 const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
@@ -42,9 +42,9 @@ export function timeAgo(iso: string): string {
   const diff = (new Date(iso).getTime() - Date.now()) / 1000;
   const abs = Math.abs(diff);
   for (const [unit, seconds] of UNITS) {
-    if (abs >= seconds) return relative.format(Math.round(diff / seconds), unit);
+    if (abs >= seconds) return fmt().relative.format(Math.round(diff / seconds), unit);
   }
-  return 'μόλις τώρα';
+  return msg('μόλις τώρα');
 }
 
 export const ROLE_LABEL: Record<Role, string> = {
@@ -56,5 +56,7 @@ export const ROLE_LABEL: Record<Role, string> = {
 
 export const ROLES: Role[] = ['viewer', 'sales', 'editor', 'admin'];
 
+export const formatNumber = (n: number) => n.toLocaleString(LOCALES[getLang()]);
+
 /** «1 rule» / «12 rules» */
-export const count = (n: number, one: string, many: string) => `${n.toLocaleString('el-GR')} ${n === 1 ? one : many}`;
+export const count = (n: number, one: string, many: string) => `${formatNumber(n)} ${n === 1 ? one : many}`;

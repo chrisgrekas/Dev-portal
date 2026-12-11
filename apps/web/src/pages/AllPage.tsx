@@ -5,7 +5,7 @@ import { api } from '../api/client';
 import type { Page, RuleListItem, Ruleset, Workflow } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { Badge, Button, Empty, Icon, PageHeader, Pagination, Resource, SearchField, Segmented, Toolbar } from '../components/ui';
-import { T } from '../lib/i18n';
+import { T, useT } from '../lib/i18n';
 import { count, timeAgo } from '../lib/format';
 import { useEnvironments, useListParams, useTitle } from '../lib/hooks';
 import { NewRuleSheet } from './rules/RuleSheets';
@@ -21,7 +21,8 @@ const PAGE_SIZE = 25;
  * Γενικές λίστες — κυρίως για ό,τι δεν ανήκει σε πελάτη (και άρα δεν φαίνεται σε κανένα Customer Hub).
  */
 export default function AllPage() {
-  useTitle('Όλα');
+  const tx = useT();
+  useTitle(tx('Όλα'));
   const { canEdit } = useAuth();
   const envs = useEnvironments();
   const lp = useListParams();
@@ -41,22 +42,28 @@ export default function AllPage() {
     placeholderData: keepPreviousData,
   });
   const envName = (id: number | null) => envs.data?.find((e) => e.id === id)?.name;
-  const one = { rules: 'rule', rulesets: 'ruleset', workflows: 'workflow' }[kind];
+  const one = ({ rules: 'rule', rulesets: 'ruleset', workflows: 'workflow' } as const)[kind];
+  const what = LABEL[kind].toLowerCase();
+  const total = (n: number) => count(n, one, what);
 
   return (
     <>
       <PageHeader
-        title="Όλα"
+        title={tx('Όλα')}
         subtitle={
           query.data
-            ? `${count(query.data.total, one, LABEL[kind].toLowerCase())}${archived ? ' διαγραμμένα' : onlyOrphans ? ' χωρίς πελάτη' : ''}`
+            ? archived
+              ? tx('{what} διαγραμμένα', { what: total(query.data.total) })
+              : onlyOrphans
+                ? tx('{what} χωρίς πελάτη', { what: total(query.data.total) })
+                : total(query.data.total)
             : ' '
         }
         actions={
           canEdit && (
             <Button onClick={() => setCreating(true)}>
               <Icon name="plus" />
-              Νέο {one}
+              {tx(`Νέο ${one}`)}
             </Button>
           )
         }
@@ -69,7 +76,7 @@ export default function AllPage() {
             className="toggle-chip"
             aria-pressed={onlyOrphans}
             onClick={() => lp.update({ scope: onlyOrphans ? 'all' : undefined })}
-            title="Rules, rulesets και workflows που δεν ανήκουν σε κανέναν πελάτη"
+            title={tx('Rules, rulesets και workflows που δεν ανήκουν σε κανέναν πελάτη')}
           >
             {onlyOrphans && <Icon name="check" size={13} />}
             <T>Μόνο χωρίς πελάτη</T>
@@ -81,20 +88,20 @@ export default function AllPage() {
             className="toggle-chip"
             aria-pressed={archived}
             onClick={() => lp.update({ archived: archived ? undefined : '1' })}
-            title="Rules και rulesets που έχουν διαγραφεί (αρχειοθετηθεί) — από τη σελίδα τους γίνεται επαναφορά"
+            title={tx('Rules και rulesets που έχουν διαγραφεί (αρχειοθετηθεί) — από τη σελίδα τους γίνεται επαναφορά')}
           >
             {archived && <Icon name="check" size={13} />}
             <T>Διαγραμμένα</T>
           </button>
         )}
-        <SearchField value={search} onChange={(q) => lp.update({ q })} placeholder={`Αναζήτηση ${LABEL[kind].toLowerCase()}`} />
+        <SearchField value={search} onChange={(q) => lp.update({ q })} placeholder={tx('Αναζήτηση {what}', { what })} />
       </Toolbar>
 
       <Resource query={query}>
         {(data) =>
           data.items.length === 0 ? (
-            <Empty title={search ? 'Κανένα αποτέλεσμα' : archived ? `Δεν υπάρχουν διαγραμμένα ${LABEL[kind].toLowerCase()}` : onlyOrphans ? `Όλα τα ${LABEL[kind].toLowerCase()} ανήκουν σε πελάτη` : 'Δεν υπάρχει τίποτα ακόμα'}>
-              {onlyOrphans && !search && 'Ωραία — τίποτα δεν έχει μείνει χωρίς πελάτη.'}
+            <Empty title={search ? tx('Κανένα αποτέλεσμα') : archived ? tx('Δεν υπάρχουν διαγραμμένα {what}', { what }) : onlyOrphans ? tx('Όλα τα {what} ανήκουν σε πελάτη', { what }) : tx('Δεν υπάρχει τίποτα ακόμα')}>
+              {onlyOrphans && !search && tx('Ωραία — τίποτα δεν έχει μείνει χωρίς πελάτη.')}
             </Empty>
           ) : (
             <>
@@ -107,9 +114,9 @@ export default function AllPage() {
                         {kind === 'workflows' && 'trigger' in item ? (
                           <div className="list-sub">
                             {item.trigger ? (
-                              <span className="trigger-inline">Ενεργοποιείται: {item.trigger}</span>
+                              <span className="trigger-inline">{tx('Ενεργοποιείται: {x}', { x: item.trigger })}</span>
                             ) : (
-                              <span className="trigger-inline missing">Δεν έχει οριστεί πότε ενεργοποιείται</span>
+                              <span className="trigger-inline missing">{tx('Δεν έχει οριστεί πότε ενεργοποιείται')}</span>
                             )}
                           </div>
                         ) : (

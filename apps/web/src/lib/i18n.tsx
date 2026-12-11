@@ -1,14 +1,33 @@
 import { Children, Fragment, ReactNode, cloneElement, isValidElement, useSyncExternalStore } from 'react';
+import { DE } from './i18n-de';
 import { EN } from './i18n-en';
+import { ES } from './i18n-es';
+import { FR } from './i18n-fr';
+import { IT } from './i18n-it';
+import { TEXT_INDEX, TEXTS } from './i18n-texts';
+import type { TextKey } from './i18n-en';
 
 /**
- * Γλώσσα για κουμπιά και tabs (EL/EN). Τα υπόλοιπα κείμενα και ό,τι έρχεται από το myClaim
- * ή γράφουν οι χρήστες μένουν όπως είναι.
+ * Γλώσσα του portal (EL/EN/IT/DE/FR/ES): κουμπιά και tabs (i18n-en κ.λπ.), κείμενα στις σελίδες προβολής (i18n-texts).
+ * Ό,τι έρχεται από το myClaim ή γράφουν οι χρήστες μένει όπως είναι. Στα ελληνικά μένουν ακόμα: οι φόρμες
+ * επεξεργασίας, οι ρυθμίσεις, η εισαγωγή και τα σφάλματα του server.
  *
- * Τα κείμενα γράφονται στα ελληνικά στον κώδικα· το `EN` είναι λεξικό ελληνικό → αγγλικό.
+ * Τα κείμενα γράφονται στα ελληνικά στον κώδικα· κάθε άλλη γλώσσα είναι λεξικό από τα ελληνικά.
  * Κείμενο που δεν υπάρχει στο λεξικό (π.χ. όνομα από το myClaim) εμφανίζεται αυτούσιο.
  */
-export type Lang = 'el' | 'en';
+export type Lang = 'el' | 'en' | 'it' | 'de' | 'fr' | 'es';
+
+/** Κάθε γλώσσα με το δικό της όνομα, όπως εμφανίζεται στο μενού. */
+export const LANGS: { value: Lang; label: string }[] = [
+  { value: 'el', label: 'Ελληνικά' },
+  { value: 'en', label: 'English' },
+  { value: 'it', label: 'Italiano' },
+  { value: 'de', label: 'Deutsch' },
+  { value: 'fr', label: 'Français' },
+  { value: 'es', label: 'Español' },
+];
+
+const DICTS: Record<Exclude<Lang, 'el'>, Record<string, string>> = { en: EN, it: IT, de: DE, fr: FR, es: ES };
 
 const KEY = 'devportal.lang';
 const listeners = new Set<() => void>();
@@ -16,7 +35,8 @@ let current: Lang = read();
 
 function read(): Lang {
   try {
-    return localStorage.getItem(KEY) === 'en' ? 'en' : 'el';
+    const saved = localStorage.getItem(KEY);
+    return LANGS.find((l) => l.value === saved)?.value ?? 'el';
   } catch {
     return 'el';
   }
@@ -29,6 +49,8 @@ export function setLang(lang: Lang) {
   document.documentElement.lang = lang;
   listeners.forEach((l) => l());
 }
+
+export const getLang = () => current;
 
 export function initLang() {
   document.documentElement.lang = current;
@@ -52,14 +74,15 @@ const PREFIXES = Object.keys(EN).sort((a, b) => b.length - a.length);
  */
 export function tr(text: string, lang: Lang = current): string {
   if (lang === 'el') return text;
+  const dict = DICTS[lang];
   const s = text.trim();
   if (!s) return text;
   const lead = text.slice(0, text.indexOf(s));
   const tail = text.slice(lead.length + s.length);
-  const exact = EN[s];
+  const exact = dict[s] ?? (Object.hasOwn(TEXTS, s) ? TEXTS[s as keyof typeof TEXTS][TEXT_INDEX[lang]] : undefined);
   if (exact !== undefined) return lead + exact + tail;
   for (const k of PREFIXES) {
-    if (s.length > k.length && s.startsWith(k) && /[\s(]/.test(s[k.length])) return lead + EN[k] + s.slice(k.length) + tail;
+    if (s.length > k.length && s.startsWith(k) && /[\s(]/.test(s[k.length])) return lead + dict[k] + s.slice(k.length) + tail;
   }
   return text;
 }
@@ -76,10 +99,19 @@ export function trNode(node: ReactNode, lang: Lang = current): ReactNode {
   return node;
 }
 
-/** `const t = useT(); t('Αποθήκευση')` — ξανασχεδιάζεται όταν αλλάζει η γλώσσα. */
+/** Κείμενο που υπάρχει σε κάποιο λεξικό· αν λείπει, δεν περνάει το typecheck. */
+export type Text = TextKey | keyof typeof TEXTS;
+
+/** Κείμενο στην τρέχουσα γλώσσα, με τιμές στη θέση των {x}: msg('{n} βήματα', { n: 3 }). Μέσα σε component: useT(). */
+export function msg(text: Text, vars?: Record<string, string | number>): string {
+  const s = tr(text);
+  return vars ? s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m)) : s;
+}
+
+/** `const tx = useT(); tx('Αποθήκευση')` — ξανασχεδιάζεται όταν αλλάζει η γλώσσα. */
 export function useT() {
-  const [lang] = useLang();
-  return (text: string) => tr(text, lang);
+  useLang();
+  return msg;
 }
 
 /** `<T>Άλλο workflow</T>` για κουμπιά που δεν είναι <Button>. */

@@ -12,6 +12,7 @@ import NotFound from '../NotFound';
 import { RulesetSheet } from './RulesetSheet';
 import { CopySheet } from '../../components/CopySheet';
 import { ArchiveSheet, ArchivedBanner } from '../../components/ArchiveSheet';
+import { useT } from '../../lib/i18n';
 
 export default function RulesetDetail() {
   const id = useIdParam();
@@ -20,6 +21,7 @@ export default function RulesetDetail() {
 }
 
 function RulesetPage({ id }: { id: number }) {
+  const tx = useT();
   const { canEdit } = useAuth();
   const ctx = useCustomerContext();
   const [editing, setEditing] = useState(false);
@@ -58,7 +60,7 @@ function RulesetPage({ id }: { id: number }) {
               {rs.description}
               {rs.description ? ' ' : ''}
               <span className="badge-guard" title="Apply the set of rules only if the order has a valid status">
-                Μόνο με valid status
+                {tx('Μόνο με valid status')}
               </span>
             </>
           ) : (
@@ -94,11 +96,11 @@ function RulesetPage({ id }: { id: number }) {
             ['Rule set library', rs.library],
             ['Workflows', rs.workflows],
             ['Triggering roles', rs.triggeringRoles],
-            ['Clear traffic light', rs.clearTrafficLight ? 'Ναι' : 'Όχι'],
-            ['Relevant for invoicing', rs.relevantForInvoicing ? 'Ναι' : 'Όχι'],
-            ['Only on valid status', rs.applyOnlyOnValidStatus ? 'Ναι' : 'Όχι'],
+            ['Clear traffic light', rs.clearTrafficLight ? tx('Ναι') : tx('Όχι')],
+            ['Relevant for invoicing', rs.relevantForInvoicing ? tx('Ναι') : tx('Όχι')],
+            ['Only on valid status', rs.applyOnlyOnValidStatus ? tx('Ναι') : tx('Όχι')],
             ['Event', rs.trigger],
-            ['Αυτόματα', rs.automatic ? 'Ναι' : 'Όχι'],
+            [tx('Αυτόματα'), rs.automatic ? tx('Ναι') : tx('Όχι')],
             ['myClaim ID', rs.myclaimId],
           ] as const
         ).map(([label, value]) => (
@@ -110,7 +112,7 @@ function RulesetPage({ id }: { id: number }) {
       </dl>
 
       {rs.customers.length > 0 && (
-        <Section title="Πελάτης">
+        <Section title={tx('Πελάτης')}>
           <ul className="list">
             {rs.customers.map((c) => (
               <li key={c.id}>
@@ -127,9 +129,9 @@ function RulesetPage({ id }: { id: number }) {
         </Section>
       )}
 
-      <Section title="Rules" actions={<span className="section-note">με σειρά εκτέλεσης</span>}>
+      <Section title="Rules" actions={<span className="section-note">{tx('με σειρά εκτέλεσης')}</span>}>
         {rs.rules.length === 0 ? (
-          <Empty title="Κανένα rule" />
+          <Empty title={tx('Κανένα rule')} />
         ) : (
           <ol className="list">
             {rs.rules.map((r, i) => (
@@ -150,11 +152,11 @@ function RulesetPage({ id }: { id: number }) {
 
       <Section
         title="Workflow statuses"
-        actions={<span className="section-note">συνδέονται αυτόματα με το workflow</span>}
+        actions={<span className="section-note">{tx('συνδέονται αυτόματα με το workflow')}</span>}
       >
         {myclaimStatuses.length > 0 && (
           <div className="rs-myclaim-statuses">
-            <span className="section-note">Στο myClaim</span>
+            <span className="section-note">{tx('Στο myClaim')}</span>
             {myclaimStatuses.map((s) => (
               <span key={s} className="chip">
                 {s}
@@ -163,8 +165,8 @@ function RulesetPage({ id }: { id: number }) {
           </div>
         )}
         {byWorkflow.size === 0 ? (
-          <Empty title="Δεν έχει συνδεθεί με status workflow">
-            {rs.trigger ? 'Τρέχει σε event — δες «Event».' : undefined}
+          <Empty title={tx('Δεν έχει συνδεθεί με status workflow')}>
+            {rs.trigger ? tx('Τρέχει σε event — δες «Event».') : undefined}
           </Empty>
         ) : (
           <ul className="list">
@@ -189,7 +191,7 @@ function RulesetPage({ id }: { id: number }) {
         )}
       </Section>
 
-      <p className="footnote">Τελευταία αλλαγή {formatDateTime(rs.updatedAt)}</p>
+      <p className="footnote">{tx('Τελευταία αλλαγή {when}', { when: formatDateTime(rs.updatedAt) })}</p>
 
       {editing && <RulesetSheet ruleset={rs} onClose={() => setEditing(false)} />}
       {copying && <CopySheet kind="ruleset" source={rs} onClose={() => setCopying(false)} />}

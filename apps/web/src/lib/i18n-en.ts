@@ -1,9 +1,10 @@
 /**
  * Αγγλικά για κουμπιά και tabs. Κλειδί = το ελληνικό κείμενο όπως είναι στον κώδικα.
+ * Νέο κείμενο εδώ → και στα i18n-it / -de / -fr / -es (αλλιώς αποτυγχάνει το build).
  * Ό,τι λείπει εμφανίζεται στα ελληνικά. Χρησιμοποιείται και ως πρόθεμα:
  * «Αντιγραφή X» → «Copy X», «Εισαγωγή (3)» → «Import (3)».
  */
-export const EN: Record<string, string> = {
+export const EN = {
   // γενικά
   Αποθήκευση: 'Save',
   Ακύρωση: 'Cancel',
@@ -136,4 +137,6 @@ export const EN: Record<string, string> = {
   'Προσθήκη βήματος': 'Add step',
   '← Αναζήτηση status': '← Search status',
   'Ανά workflow / νέο workflow ή βήμα…': 'By workflow / new workflow or step…',
-};
+} satisfies Record<string, string>;
+
+export type TextKey = keyof typeof EN;

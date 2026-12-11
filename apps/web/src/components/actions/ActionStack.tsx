@@ -4,12 +4,14 @@ import type { RuleAction } from '../../api/types';
 import { BRANCH_META, BRANCHES, inBranch, methodTone } from '../../lib/actions';
 import { parseCondition, parseParams } from '../../lib/condition';
 import { useCustomerContext } from '../../lib/customer';
+import { trActionDescription, trCondition, trConditionLine, trContent, trParam } from '../../lib/stored';
 import { CodeView, CopyIcon } from '../Code';
 import { Badge, Icon, Segmented } from '../ui';
+import { tr, useT } from '../../lib/i18n';
 
 /** Λεπτή μπάρα «Trigger / Condition» στην κορυφή του Action Stack· οι συνθήκες από myClaim ένας όρος ανά γραμμή. */
 export function ConditionBar({ condition }: { condition: string }) {
-  const lines = parseCondition(condition);
+  const lines = parseCondition(condition)?.map(trConditionLine);
   return (
     <div className={`condition-bar${lines ? ' condition-bar-rich' : ''}`}>
       <span className="condition-label">Trigger / Condition</span>
@@ -33,7 +35,7 @@ export function ConditionBar({ condition }: { condition: string }) {
       ) : (
         <code className="condition-text">{condition}</code>
       )}
-      <CopyIcon text={condition.replace(/\t/g, ' ')} label="Αντιγραφή συνθήκης" />
+      <CopyIcon text={trCondition(condition).replace(/\t/g, ' ')} label="Αντιγραφή συνθήκης" />
     </div>
   );
 }
@@ -46,10 +48,11 @@ const HTTP_TABS: { key: HttpTab; label: string }[] = [
 ];
 
 function HttpBody({ action }: { action: RuleAction }) {
+  const tx = useT();
   // Μόνο τα tabs που έχουν περιεχόμενο· προεπιλογή το Request αν υπάρχει.
   const available = HTTP_TABS.filter((t) => action[t.key]?.trim());
   const [tab, setTab] = useState<HttpTab>(available.find((t) => t.key === 'request')?.key ?? available[0]?.key ?? 'request');
-  if (!available.length) return <p className="action-muted">Χωρίς headers / request / response.</p>;
+  if (!available.length) return <p className="action-muted">{tx('Χωρίς headers / request / response.')}</p>;
   const current = available.some((t) => t.key === tab) ? tab : available[0].key;
   return (
     <div className="action-http-body">
@@ -60,6 +63,7 @@ function HttpBody({ action }: { action: RuleAction }) {
 }
 
 function ActionCard({ action, index }: { action: RuleAction; index: number }) {
+  const tx = useT();
   const ctx = useCustomerContext();
   const head = (action.typeName || action.title) && (
     <div className="action-head">
@@ -83,7 +87,7 @@ function ActionCard({ action, index }: { action: RuleAction; index: number }) {
                 <CopyIcon text={action.url} label="Αντιγραφή URL" />
               </>
             ) : (
-              <span className="action-muted">Χωρίς URL</span>
+              <span className="action-muted">{tx('Χωρίς URL')}</span>
             )}
           </div>
           <HttpBody action={action} />
@@ -95,7 +99,7 @@ function ActionCard({ action, index }: { action: RuleAction; index: number }) {
       const params = action.layout === 'text' && action.content ? parseParams(action.content) : null;
       body = params ? (
         <dl className="action-params">
-          {params.map((p, i) => (
+          {params.map(trParam).map((p, i) => (
             <div key={i}>
               <dt>{p.name}</dt>
               <dd>{p.value}</dd>
@@ -103,9 +107,12 @@ function ActionCard({ action, index }: { action: RuleAction; index: number }) {
           ))}
         </dl>
       ) : action.content?.trim() ? (
-        <CodeView code={action.content} label={action.layout === 'code' ? 'Κώδικας' : (action.typeName ?? 'Κείμενο')} />
+        <CodeView
+          code={action.layout === 'text' ? trContent(action.content) : action.content}
+          label={action.layout === 'code' ? tx('Κώδικας') : (action.typeName ?? tx('Κείμενο'))}
+        />
       ) : action.description ? null : (
-        <p className="action-muted">Κενό.</p>
+        <p className="action-muted">{tx('Κενό.')}</p>
       );
       break;
     }
@@ -119,7 +126,7 @@ function ActionCard({ action, index }: { action: RuleAction; index: number }) {
           <Icon name="chevron" size={14} />
         </Link>
       ) : (
-        <p className="action-muted">Δεν έχει επιλεγεί rule.</p>
+        <p className="action-muted">{tx('Δεν έχει επιλεγεί rule.')}</p>
       );
       break;
     case 'status':
@@ -134,12 +141,12 @@ function ActionCard({ action, index }: { action: RuleAction; index: number }) {
 
   return (
     <li className={`action-card action-${action.layout}`}>
-      <span className="action-index" aria-label={`Ενέργεια ${index + 1}`}>
+      <span className="action-index" aria-label={tx('Ενέργεια {n}', { n: index + 1 })}>
         {index + 1}
       </span>
       <div className="action-main">
         {head}
-        {action.description && <p className="action-description">{action.description}</p>}
+        {action.description && <p className="action-description">{trActionDescription(action.description)}</p>}
         {body}
       </div>
     </li>
@@ -155,6 +162,7 @@ export function VersionContent({
 }: {
   version: { version: number; code: string; triggerCondition: string | null; actions: RuleAction[] | null };
 }) {
+  const tx = useT();
   const actions = version.actions ?? [];
   if (actions.length)
     return (
@@ -162,7 +170,7 @@ export function VersionContent({
         <ActionStack actions={actions} triggerCondition={version.triggerCondition} />
         {version.code && (
           <div className="action-extra-code">
-            <CodeView code={version.code} label={`Κώδικας · v${version.version}`} />
+            <CodeView code={version.code} label={`${tx('Κώδικας')} · v${version.version}`} />
           </div>
         )}
       </>
@@ -174,8 +182,8 @@ export function VersionContent({
         <CodeView code={version.code} label={`v${version.version}`} />
       ) : (
         <div className="state">
-          <p className="state-title">Χωρίς περιεχόμενο ακόμα</p>
-          <p className="state-text">Placeholder rule — πρόσθεσε ενέργειες ή κώδικα με «Νέα έκδοση».</p>
+          <p className="state-title">{tx('Χωρίς περιεχόμενο ακόμα')}</p>
+          <p className="state-text">{tx('Placeholder rule — πρόσθεσε ενέργειες ή κώδικα με «Νέα έκδοση».')}</p>
         </div>
       )}
     </div>
@@ -187,6 +195,7 @@ export function VersionContent({
  * Η αρίθμηση ξεκινά από το 1 σε κάθε κλάδο.
  */
 export function ActionStack({ actions, triggerCondition }: { actions: RuleAction[]; triggerCondition?: string | null }) {
+  const tx = useT();
   const hasFail = inBranch(actions, 'fail').length > 0;
   return (
     <div className="action-stack">
@@ -195,10 +204,10 @@ export function ActionStack({ actions, triggerCondition }: { actions: RuleAction
         const list = inBranch(actions, b);
         const meta = BRANCH_META[b];
         return (
-          <section key={b} className={`branch-section branch-${b}`} aria-label={`${meta.tag}: ${meta.title}`}>
+          <section key={b} className={`branch-section branch-${b}`} aria-label={`${meta.tag}: ${tr(meta.title)}`}>
             <h3 className="branch-title">
               <Badge tone={meta.tone}>{meta.tag}</Badge>
-              {meta.title}
+              {tr(meta.title)}
             </h3>
             {list.length ? (
               <ol className="action-list">
@@ -207,7 +216,7 @@ export function ActionStack({ actions, triggerCondition }: { actions: RuleAction
                 ))}
               </ol>
             ) : (
-              <p className="branch-none">Καμία ενέργεια σε αυτή την περίπτωση.</p>
+              <p className="branch-none">{tx('Καμία ενέργεια σε αυτή την περίπτωση.')}</p>
             )}
           </section>
         );

@@ -3,9 +3,10 @@ import type { ElkExtendedEdge, ElkNode, ElkPort } from 'elkjs/lib/elk-api';
 import type { WorkflowGraph } from '../api/types';
 import { Link } from 'react-router-dom';
 import { ErrorState, Icon, IconButton, Loading } from './ui';
-import { T, tr } from '../lib/i18n';
+import { T, msg, tr, useLang, useT } from '../lib/i18n';
 import { diagramToPng } from '../lib/diagram-png';
 import { finalStateColor, getRoleTheme } from '../lib/roles';
+import { trWorkflowRole } from '../lib/stored';
 
 export type StepPosition = { stepId: number; x: number; y: number };
 /** Ό,τι μπορεί να ζητήσει η σελίδα από το διάγραμμα. */
@@ -93,7 +94,7 @@ const SHOW_RULESETS_KEY = 'wf.showRulesets';
 function tagsOf(rulesets: { id: number; name: string }[]) {
   const shown = rulesets.slice(0, TAG_MAX);
   const more = rulesets.length - shown.length;
-  const texts = more > 0 ? [...shown.map((r) => r.name), `+${more} ακόμα`] : shown.map((r) => r.name);
+  const texts = more > 0 ? [...shown.map((r) => r.name), msg('+{n} ακόμα', { n: more })] : shown.map((r) => r.name);
   const w = Math.ceil(Math.max(...texts.map((t) => textWidth(t, TAG_FONT))) + TAG_PAD_X * 2 + 2);
   const h = texts.length * TAG_H + (texts.length - 1) * TAG_GAP;
   return { items: shown.map((r) => ({ id: r.id, name: r.name })), more, w, h };
@@ -132,7 +133,7 @@ function edgeLabel(e: WorkflowGraph['edges'][number]): EdgeLabel | null {
   let w = text ? textWidth(text, LABEL_FONT) + 14 : 0;
   let rowW = 0;
   for (const role of e.roles) {
-    const pill = Math.min(ROLES_MAX_W, Math.ceil(textWidth(role, ROLE_FONT)) + 18);
+    const pill = Math.min(ROLES_MAX_W, Math.ceil(textWidth(trWorkflowRole(role), ROLE_FONT)) + 18);
     if (rows.length && rowW + ROLE_GAP + pill <= ROLES_MAX_W) {
       rows[rows.length - 1].push(role);
       rowW += ROLE_GAP + pill;
@@ -570,6 +571,8 @@ export function WorkflowDiagram({
   /** Για την «Εξαγωγή PNG», που είναι στην κεφαλίδα της σελίδας. */
   handle?: Ref<DiagramHandle>;
 }) {
+  const tx = useT();
+  const [lang] = useLang();
   // Rulesets δίπλα στα βήματα: κρυμμένα εξ ορισμού, η επιλογή θυμάται στον browser.
   // Ο χώρος τους κρατιέται πάντα στη διάταξη (ELK), οπότε η εναλλαγή δεν μετακινεί βήματα ή βέλη.
   const [showRulesets, setShowRulesets] = useState(() => localStorage.getItem(SHOW_RULESETS_KEY) === '1');
@@ -612,7 +615,8 @@ export function WorkflowDiagram({
     return () => {
       alive = false;
     };
-  }, [graph]);
+    // η γλώσσα αλλάζει το πλάτος των ρόλων, άρα και τη διάταξη
+  }, [graph, lang]);
 
   // νέα δεδομένα από τον server -> οι τοπικές θέσεις δεν χρειάζονται πια
   useEffect(() => setLocal(new Map()), [graph]);
@@ -789,8 +793,8 @@ export function WorkflowDiagram({
                     {row.map((role) => {
                       const theme = getRoleTheme(role);
                       return (
-                        <span key={role} className="wf-role" style={{ background: theme.bg, color: theme.text }} title={role}>
-                          {role}
+                        <span key={role} className="wf-role" style={{ background: theme.bg, color: theme.text }} title={trWorkflowRole(role)}>
+                          {trWorkflowRole(role)}
                         </span>
                       );
                     })}
@@ -842,7 +846,7 @@ export function WorkflowDiagram({
                   <polygon points={`${n.w / 2},2 ${n.w - 2},${n.h / 2} ${n.w / 2},${n.h - 2} 2,${n.h / 2}`} />
                 </svg>
               )}
-              {n.notes && <span className="wf-node-note" aria-label="Έχει σημειώσεις" />}
+              {n.notes && <span className="wf-node-note" aria-label={tx('Έχει σημειώσεις')} />}
               {!showRulesets && n.rulesetCount > 0 && (
                 <span className="wf-node-count" title={`${n.rulesetCount} ruleset${n.rulesetCount > 1 ? 's' : ''}`}>
                   {n.rulesetCount}
@@ -853,7 +857,7 @@ export function WorkflowDiagram({
                   <span
                     key={side}
                     className={`wf-handle wf-handle-${side}`}
-                    title="Σύρε σε άλλο βήμα για νέα μετάβαση"
+                    title={tx('Σύρε σε άλλο βήμα για νέα μετάβαση')}
                     onPointerDown={(ev) => onHandleDown(ev, n, side)}
                     onPointerMove={onHandleMove}
                     onPointerUp={onHandleUp}
@@ -899,7 +903,7 @@ export function WorkflowDiagram({
                       </span>
                     ),
                   )}
-                  {n.tags.more > 0 && <span className="wf-tag wf-tag-more">+{n.tags.more} ακόμα</span>}
+                  {n.tags.more > 0 && <span className="wf-tag wf-tag-more">{tx('+{n} ακόμα', { n: n.tags.more })}</span>}
                 </div>
               ),
           )}
@@ -927,7 +931,7 @@ export function WorkflowDiagram({
           <button
             type="button"
             className="wf-zoom-value wf-reset-layout"
-            title="Τα βήματα επιστρέφουν στην αυτόματη διάταξη"
+            title={tx('Τα βήματα επιστρέφουν στην αυτόματη διάταξη')}
             onClick={() => {
               setLocal(new Map());
               setZoom(null);

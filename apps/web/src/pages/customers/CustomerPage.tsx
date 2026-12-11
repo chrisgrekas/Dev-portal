@@ -8,14 +8,15 @@ import { useAuth } from '../../auth/AuthContext';
 import { CopyIcon, useCopy } from '../../components/Code';
 import { CustomerSheet, DeleteCustomerSheet } from '../../components/CustomerSheet';
 import { Badge, Button, Empty, ErrorState, Icon, IconButton, Loading, Pagination, Resource, SearchField, Segmented } from '../../components/ui';
-import { T, tr } from '../../lib/i18n';
+import { T, tr, useT } from '../../lib/i18n';
 import { CopySheet } from '../../components/CopySheet';
 import { ProductsPopover } from '../../components/ProductsPopover';
-import { count, CUSTOMER_TYPE_LABEL, dayKey, formatDateTime, formatDay, formatTime, timeAgo } from '../../lib/format';
-import { describeAction, ENTITY_LABEL, ENTITY_ROUTE, parseStatusAction } from '../../lib/history';
+import { CUSTOMER_TYPE_LABEL, dayKey, formatDateTime, formatDay, formatNumber, formatTime, timeAgo } from '../../lib/format';
+import { describeAction, entityLabel, ENTITY_ROUTE, parseStatusAction } from '../../lib/history';
 import { CUSTOMER_NUMBER_RE, pushRecent, removeRecent } from '../../lib/customer';
 import { useEnvironments, useTitle } from '../../lib/hooks';
 import { safeHttpUrl } from '../../lib/url';
+import { trReason } from '../../lib/stored';
 import { NewRuleSheet } from '../rules/RuleSheets';
 import { RulesetSheet } from '../rulesets/RulesetSheet';
 import { WorkflowSheet } from '../workflows/WorkflowSheets';
@@ -38,6 +39,7 @@ const TAB_LABEL: Record<Tab, string> = {
 const HISTORY_PAGE = 50;
 
 export default function CustomerPage() {
+  const tx = useT();
   const { number = '' } = useParams();
   if (!CUSTOMER_NUMBER_RE.test(number))
     return (
@@ -46,7 +48,7 @@ export default function CustomerPage() {
           <Icon name="back" size={18} />
           <T>Πελάτες</T>
         </Link>
-        <Empty title="Ο αριθμός πελάτη έχει ακριβώς 7 ψηφία" />
+        <Empty title={tx('Ο αριθμός πελάτη έχει ακριβώς 7 ψηφία')} />
       </div>
     );
   return <Hub number={number} />;
@@ -56,9 +58,10 @@ const match = (q: string, ...values: (string | null | undefined)[]) =>
   !q || values.some((v) => v?.toLocaleLowerCase('el').includes(q.toLocaleLowerCase('el')));
 
 function NumberBadge({ value }: { value: string }) {
+  const tx = useT();
   const [done, copy] = useCopy();
   return (
-    <button type="button" className={`number-badge mono${done ? ' done' : ''}`} onClick={() => copy(value)} title={tr('Αντιγραφή αριθμού')}>
+    <button type="button" className={`number-badge mono${done ? ' done' : ''}`} onClick={() => copy(value)} title={tx('Αντιγραφή αριθμού')}>
       {value}
       <Icon name={done ? 'check' : 'copy'} size={12} />
     </button>
@@ -67,6 +70,7 @@ function NumberBadge({ value }: { value: string }) {
 
 /** Συνεργαζόμενοι αριθμοί: κάθε ένας ανοίγει την καρτέλα του πελάτη (ή τη σελίδα «δεν βρέθηκε → δημιουργία»). */
 function AssociatedList({ items }: { items: AssociatedCustomer[] }) {
+  const tx = useT();
   return (
     <div className="assoc">
       <span className="assoc-label">Associated Customer Numbers</span>
@@ -76,10 +80,10 @@ function AssociatedList({ items }: { items: AssociatedCustomer[] }) {
             <Link
               to={`/customers/${a.customerNumber}`}
               className={`assoc-chip${a.name ? '' : ' unknown'}`}
-              title={a.name ? `${a.name}${a.type ? ` · ${CUSTOMER_TYPE_LABEL[a.type]}` : ''}` : 'Δεν υπάρχει ακόμα στο portal'}
+              title={a.name ? `${a.name}${a.type ? ` · ${CUSTOMER_TYPE_LABEL[a.type]}` : ''}` : tx('Δεν υπάρχει ακόμα στο portal')}
             >
               <span className="mono">{a.customerNumber}</span>
-              {a.name ? <span className="assoc-name">{a.name}</span> : <span className="assoc-name">δεν υπάρχει στο portal</span>}
+              {a.name ? <span className="assoc-name">{a.name}</span> : <span className="assoc-name">{tx('δεν υπάρχει στο portal')}</span>}
             </Link>
           </li>
         ))}
@@ -114,6 +118,7 @@ function GitPill({ url }: { url: string }) {
 }
 
 function Hub({ number }: { number: string }) {
+  const tx = useT();
   const { canEdit, canRequest, isAdmin, user } = useAuth();
   const envs = useEnvironments();
   const [params, setParams] = useSearchParams();
@@ -219,7 +224,7 @@ function Hub({ number }: { number: string }) {
   };
 
   const list = (items: ReactNode[]) => (items.length ? <ul className="list">{items}</ul> : null);
-  const empty = (what: string) => <Empty title={filter ? 'Κανένα αποτέλεσμα' : `${what}${env ? ` στο ${envName(env) ?? 'περιβάλλον'}` : ''}`} />;
+  const empty = (what: string) => <Empty title={filter ? tx('Κανένα αποτέλεσμα') : env && envName(env) ? tx('{what} στο {env}', { what, env: envName(env)! }) : what} />;
 
   let body: ReactNode;
   if (tab === 'workflows') {
@@ -234,9 +239,9 @@ function Hub({ number }: { number: string }) {
                   <div className="list-title">{w.name}</div>
                   <div className="list-sub">
                     {w.trigger ? (
-                      <span className="trigger-inline">Ενεργοποιείται: {w.trigger}</span>
+                      <span className="trigger-inline">{tx('Ενεργοποιείται: {x}', { x: w.trigger })}</span>
                     ) : (
-                      <span className="trigger-inline missing">Δεν έχει οριστεί πότε ενεργοποιείται</span>
+                      <span className="trigger-inline missing">{tx('Δεν έχει οριστεί πότε ενεργοποιείται')}</span>
                     )}
                   </div>
                 </div>
@@ -245,7 +250,7 @@ function Hub({ number }: { number: string }) {
               </Link>
             </li>
           )),
-      ) ?? empty('Κανένα workflow');
+      ) ?? empty(tx('Κανένα workflow'));
   } else if (tab === 'rules') {
     body =
       list(
@@ -269,7 +274,7 @@ function Hub({ number }: { number: string }) {
               {canEdit && <IconButton icon="copy" label={`Αντιγραφή ${r.name}`} onClick={() => setCopying({ kind: 'rule', source: r })} />}
             </li>
           )),
-      ) ?? empty('Κανένα rule');
+      ) ?? empty(tx('Κανένα rule'));
   } else if (tab === 'rulesets') {
     body =
       list(
@@ -288,7 +293,7 @@ function Hub({ number }: { number: string }) {
                   </div>
                   <div className="list-meta list-meta-wrap">
                     {r.trigger && (
-                      <span title={`Τρέχει: ${r.trigger}`}>
+                      <span title={tx('Τρέχει: {x}', { x: r.trigger })}>
                         <Badge tone="accent">{r.trigger}</Badge>
                       </span>
                     )}
@@ -297,7 +302,7 @@ function Hub({ number }: { number: string }) {
                         <Badge>{step}</Badge>
                       </span>
                     ))}
-                    {!r.trigger && statuses.size === 0 && <Badge tone="orange">Χωρίς trigger</Badge>}
+                    {!r.trigger && statuses.size === 0 && <Badge tone="orange">{tx('Χωρίς trigger')}</Badge>}
                   </div>
                   <Icon name="chevron" />
                 </Link>
@@ -309,9 +314,8 @@ function Hub({ number }: { number: string }) {
       (filter ? (
         empty('')
       ) : (
-        <Empty title="Κανένα ruleset">
-          Εμφανίζονται εδώ όσα τρέχουν σε βήμα κάποιου workflow του πελάτη ή έχουν προστεθεί απευθείας στον πελάτη
-          (π.χ. σε εκχώρηση συνεργάτη).
+        <Empty title={tx('Κανένα ruleset')}>
+          {tx('Εμφανίζονται εδώ όσα τρέχουν σε βήμα κάποιου workflow του πελάτη ή έχουν προστεθεί απευθείας στον πελάτη (π.χ. σε εκχώρηση συνεργάτη).')}
         </Empty>
       ));
   } else if (tab === 'requests') {
@@ -323,7 +327,7 @@ function Hub({ number }: { number: string }) {
             return filter ? (
               empty('')
             ) : (
-              <Empty title="Κανένα αίτημα">Ό,τι ζητά ο πελάτης, με ποιος το κατέγραψε και πότε — και αν χρειάζεται, ένα workflow γι' αυτό.</Empty>
+              <Empty title={tx('Κανένα αίτημα')}>{tx('Ό,τι ζητά ο πελάτης, με ποιος το κατέγραψε και πότε — και αν χρειάζεται, ένα workflow γι’ αυτό.')}</Empty>
             );
           return (
             <ul className="request-list">
@@ -344,7 +348,7 @@ function Hub({ number }: { number: string }) {
                   </div>
                   <p className="request-meta" title={formatDateTime(r.createdAt)}>
                     {r.author} · {timeAgo(r.createdAt)}
-                    {r.updatedAt !== r.createdAt && <span> · ενημερώθηκε {timeAgo(r.updatedAt)}</span>}
+                    {r.updatedAt !== r.createdAt && <span> · {tx('ενημερώθηκε {when}', { when: timeAgo(r.updatedAt) })}</span>}
                   </p>
                   {r.body.trim() && <p className="request-body">{r.body}</p>}
                   <div className="request-foot">
@@ -353,7 +357,7 @@ function Hub({ number }: { number: string }) {
                         <Icon name="flow" size={14} />
                         <span>{r.workflow.name}</span>
                         <span className="request-workflow-meta">
-                          {r.workflow.stepCount} {r.workflow.stepCount === 1 ? 'βήμα' : 'βήματα'}
+                          {tx(r.workflow.stepCount === 1 ? '{n} βήμα' : '{n} βήματα', { n: r.workflow.stepCount })}
                         </span>
                         <Icon name="chevron" size={14} />
                       </Link>
@@ -460,7 +464,7 @@ function Hub({ number }: { number: string }) {
           label="Ενότητα"
           value={tab}
           onChange={(t) => {
-            if (t !== tab && descDirty.current && !window.confirm('Έχεις μη αποθηκευμένες αλλαγές στην περιγραφή. Να χαθούν;')) return;
+            if (t !== tab && descDirty.current && !window.confirm(tx('Έχεις μη αποθηκευμένες αλλαγές στην περιγραφή. Να χαθούν;'))) return;
             setParam('tab', t === 'workflows' ? null : t);
           }}
           options={TABS.map((t) => ({
@@ -473,7 +477,7 @@ function Hub({ number }: { number: string }) {
           }))}
         />
         {tab !== 'history' && (counts[tab] ?? 0) > 5 && (
-          <SearchField value={filter} onChange={setFilter} placeholder={`Φιλτράρισμα ${TAB_LABEL[tab].toLowerCase()}`} />
+          <SearchField value={filter} onChange={setFilter} placeholder={tx('Φιλτράρισμα {what}', { what: tr(TAB_LABEL[tab]).toLowerCase() })} />
         )}
       </div>
 
@@ -516,10 +520,11 @@ function HistoryList({
   onPage: (p: number) => void;
   withC: (path: string) => string;
 }) {
+  const tx = useT();
   return (
     <Resource query={query}>
       {(data) => {
-        if (data.items.length === 0) return <Empty title="Καμία αλλαγή ακόμα" />;
+        if (data.items.length === 0) return <Empty title={tx('Καμία αλλαγή ακόμα')} />;
         const groups: { key: string; label: string; items: CustomerHistoryEntry[] }[] = [];
         for (const e of data.items) {
           const key = dayKey(e.createdAt);
@@ -529,7 +534,7 @@ function HistoryList({
         }
         return (
           <div className={query.isPlaceholderData ? 'is-stale' : undefined}>
-            <p className="section-note section-intro">{count(data.total, 'αλλαγή', 'αλλαγές')} για αυτόν τον πελάτη</p>
+            <p className="section-note section-intro">{tx(data.total === 1 ? '{n} αλλαγή για αυτόν τον πελάτη' : '{n} αλλαγές για αυτόν τον πελάτη', { n: formatNumber(data.total) })}</p>
             {groups.map((g) => (
               <section key={g.key} className="section">
                 <h2 className="day-title">{g.label}</h2>
@@ -545,7 +550,7 @@ function HistoryList({
                         </time>
                         <div className="list-main">
                           <div className="list-title">
-                            {describeAction(e.action)} · <span className="meta-muted">{ENTITY_LABEL[e.entityType] ?? e.entityType}</span>{' '}
+                            {describeAction(e.action)} · <span className="meta-muted">{entityLabel(e.entityType)}</span>{' '}
                             {route && !e.action.startsWith('delete') ? (
                               <Link to={withC(`/${route}/${e.entityId}`)} className="log-entity">
                                 {name}
@@ -557,11 +562,11 @@ function HistoryList({
                           {st && (
                             <div className="log-status">
                               <Badge tone={requestStatusMeta(st.from).tone}>{requestStatusMeta(st.from).label}</Badge>
-                              <span className="meta-muted" aria-label="σε">→</span>
+                              <span className="meta-muted" aria-label={tx('σε')}>→</span>
                               <Badge tone={requestStatusMeta(st.to).tone}>{requestStatusMeta(st.to).label}</Badge>
                             </div>
                           )}
-                          {e.reason && <div className="list-sub log-reason">{e.reason}</div>}
+                          {e.reason && <div className="list-sub log-reason">{trReason(e.reason)}</div>}
                           <div className="list-sub log-author">{e.author}</div>
                         </div>
                       </li>

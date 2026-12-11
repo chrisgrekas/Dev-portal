@@ -11,12 +11,14 @@ import { hasActions } from '../../lib/actions';
 import { Chip } from '../../components/Pickers';
 import { Badge, Button, Empty, ErrorState, Loading, PageHeader, Segmented } from '../../components/ui';
 import { formatDateTime, timeAgo } from '../../lib/format';
+import { trReason } from '../../lib/stored';
 import { useIdParam, useTitle } from '../../lib/hooks';
 import NotFound from '../NotFound';
 import { EditRuleSheet, NewVersionSheet } from './RuleSheets';
 import { CopySheet } from '../../components/CopySheet';
 import { ArchiveSheet, ArchivedBanner } from '../../components/ArchiveSheet';
 import { VersionHistory } from './VersionHistory';
+import { useT } from '../../lib/i18n';
 
 type Tab = 'code' | 'history';
 
@@ -27,6 +29,7 @@ export default function RuleDetail() {
 }
 
 function RuleDetailPage({ id }: { id: number }) {
+  const tx = useT();
   const { canEdit } = useAuth();
   const ctx = useCustomerContext();
   const [params, setParams] = useSearchParams();
@@ -76,7 +79,7 @@ function RuleDetailPage({ id }: { id: number }) {
 
       <dl className="meta">
         <div>
-          <dt>Έκδοση</dt>
+          <dt>{tx('Έκδοση')}</dt>
           <dd>
             {cv ? (
               <>
@@ -91,11 +94,11 @@ function RuleDetailPage({ id }: { id: number }) {
           </dd>
         </div>
         <div>
-          <dt>Πελάτες</dt>
+          <dt>{tx('Πελάτες')}</dt>
           <dd>{rule.customers.length ? rule.customers.map((c) => <Chip key={c.id}>{c.name}</Chip>) : '—'}</dd>
         </div>
         <div>
-          <dt>Περιβάλλοντα</dt>
+          <dt>{tx('Περιβάλλοντα')}</dt>
           <dd>{rule.environments.length ? rule.environments.map((e) => <Chip key={e.id}>{e.name}</Chip>) : '—'}</dd>
         </div>
         <div>
@@ -139,12 +142,12 @@ function RuleDetailPage({ id }: { id: number }) {
         cv ? (
           <>
             <p className="reason-line">
-              <span className="reason-label">Τελευταία αλλαγή</span> {cv.reason}
+              <span className="reason-label">{tx('Τελευταία αλλαγή')}</span> {trReason(cv.reason)}
             </p>
             <VersionContent version={cv} />
           </>
         ) : (
-          <Empty title="Δεν υπάρχει έκδοση" />
+          <Empty title={tx('Δεν υπάρχει έκδοση')} />
         )
       ) : (
         <VersionHistory ruleId={rule.id} />

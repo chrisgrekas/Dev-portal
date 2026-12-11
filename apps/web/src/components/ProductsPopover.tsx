@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, errorMessage } from '../api/client';
 import type { CustomerOverview, Product } from '../api/types';
 import { Icon } from './ui';
-import { tr, useLang } from '../lib/i18n';
+import { tr, useLang, useT } from '../lib/i18n';
 
 /** «  spo   plus » -> «spo plus» (ίδιο με το API) */
 const normalize = (s: string) => s.trim().replace(/\s+/g, ' ');
@@ -18,6 +18,7 @@ const byName = (a: Product, b: Product) => a.name.localeCompare(b.name, undefine
  * οπότε μπορεί να μπει οπουδήποτε υπάρχει ο αριθμός πελάτη και τα προϊόντα του.
  */
 export function ProductsPopover({ customerNumber, assigned, canEdit }: { customerNumber: string; assigned: Product[]; canEdit: boolean }) {
+  const tx = useT();
   const qc = useQueryClient();
   const [lang] = useLang();
   const [open, setOpen] = useState(false);
@@ -168,7 +169,7 @@ export function ProductsPopover({ customerNumber, assigned, canEdit }: { custome
       </button>
 
       {open && (
-        <div className="popover products-popover" role="dialog" aria-label="Προϊόντα πελάτη">
+        <div className="popover products-popover" role="dialog" aria-label={tx('Προϊόντα πελάτη')}>
           {canEdit && (
             <input
               className="input products-search"
@@ -179,8 +180,8 @@ export function ProductsPopover({ customerNumber, assigned, canEdit }: { custome
                 setActive(0);
               }}
               onKeyDown={onKeyDown}
-              placeholder="Αναζήτηση ή προσθήκη προϊόντος..."
-              aria-label="Αναζήτηση ή προσθήκη προϊόντος"
+              placeholder={tx('Αναζήτηση ή προσθήκη προϊόντος…')}
+              aria-label={tx('Αναζήτηση ή προσθήκη προϊόντος…')}
               role="combobox"
               aria-expanded
               aria-controls={listId}
@@ -190,7 +191,7 @@ export function ProductsPopover({ customerNumber, assigned, canEdit }: { custome
           )}
 
           {canEdit && all.isPending ? (
-            <div className="products-note">Φόρτωση…</div>
+            <div className="products-note">{tx('Φόρτωση…')}</div>
           ) : canEdit && all.isError ? (
             <div className="products-note error">{errorMessage(all.error)}</div>
           ) : (
@@ -231,10 +232,10 @@ export function ProductsPopover({ customerNumber, assigned, canEdit }: { custome
                   onClick={() => pick(filtered.length)}
                 >
                   <Icon name="plus" size={13} />
-                  <span className="products-name">{create.isPending ? `Προσθήκη «${query}»…` : <>Προσθήκη «{query}»</>}</span>
+                  <span className="products-name">{tx('Προσθήκη «{q}»', { q: query }) + (create.isPending ? '…' : '')}</span>
                 </li>
               )}
-              {!rowCount && <li className="products-note">{query ? 'Κανένα αποτέλεσμα' : 'Δεν υπάρχουν προϊόντα'}</li>}
+              {!rowCount && <li className="products-note">{query ? tx('Κανένα αποτέλεσμα') : tx('Δεν υπάρχουν προϊόντα')}</li>}
             </ul>
           )}
 

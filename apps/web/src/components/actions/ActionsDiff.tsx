@@ -1,19 +1,28 @@
 import type { RuleAction } from '../../api/types';
 import { ACTION_FIELDS, BRANCH_META, BRANCHES, branchOf, inBranch } from '../../lib/actions';
+import { trActionDescription, trCondition, trContent } from '../../lib/stored';
 import { DiffView } from '../Code';
 import { Badge, Empty } from '../ui';
+import { msg, tr, useT } from '../../lib/i18n';
 
-const label = (a: RuleAction) => [a.typeName, a.title].filter(Boolean).join(' — ') || 'Περιγραφή';
+const label = (a: RuleAction) => [a.typeName, a.title].filter(Boolean).join(' — ') || msg('Περιγραφή');
+
+/** Τιμή πεδίου όπως τη δείχνει η καρτέλα της ενέργειας. */
+const shown = (a: RuleAction, key: keyof RuleAction) => {
+  const v = String(a[key] ?? '');
+  if (key === 'description') return trActionDescription(v);
+  return key === 'content' && a.layout === 'text' ? trContent(v) : v;
+};
 
 /** Αναγνώσιμο κείμενο μιας ενέργειας — για όσες προστέθηκαν/αφαιρέθηκαν ολόκληρες. */
 function serialize(a: RuleAction) {
   const lines = [label(a)];
-  if (a.description) lines.push('── Περιγραφή ──', a.description);
+  if (a.description) lines.push(`── ${msg('Περιγραφή')} ──`, shown(a, 'description'));
   for (const f of ACTION_FIELDS[a.layout]) {
     const v = a[f.key];
     if (v === undefined || v === null || v === '') continue;
-    if (f.long) lines.push(`── ${f.label} ──`, String(v));
-    else lines.push(`${f.label}: ${v}`);
+    if (f.long) lines.push(`── ${tr(f.label)} ──`, shown(a, f.key));
+    else lines.push(`${tr(f.label)}: ${v}`);
   }
   return lines.join('\n');
 }
@@ -34,13 +43,13 @@ function ChangedFields({ before, after, index }: { before: RuleAction; after: Ru
   return (
     <div className="action-diff-fields">
       {fields.map((f) => {
-        const a = String(before[f.key] ?? '');
-        const b = String(after[f.key] ?? '');
+        const a = shown(before, f.key);
+        const b = shown(after, f.key);
         if (a === b) return null;
-        if ('long' in f && f.long) return <DiffView key={f.key} oldText={a} newText={b} label={`#${index + 1} · ${f.label}`} />;
+        if ('long' in f && f.long) return <DiffView key={f.key} oldText={a} newText={b} label={`#${index + 1} · ${tr(f.label)}`} />;
         return (
           <div key={f.key} className="action-diff-inline">
-            <span className="action-diff-field">{f.label}</span>
+            <span className="action-diff-field">{tr(f.label)}</span>
             <span className="diff-old">{a || '—'}</span>
             <span className="action-diff-arrow">→</span>
             <span className="diff-new">{b || '—'}</span>
@@ -52,8 +61,8 @@ function ChangedFields({ before, after, index }: { before: RuleAction; after: Ru
 }
 
 export function ConditionDiff({ before, after }: { before?: string | null; after?: string | null }) {
-  const a = before?.trim() || '';
-  const b = after?.trim() || '';
+  const a = trCondition(before?.trim() || '');
+  const b = trCondition(after?.trim() || '');
   if (a === b) return null;
   return (
     <div className="action-diff-inline condition-diff">
@@ -72,13 +81,14 @@ type VersionLike = { code: string; triggerCondition?: string | null; actions?: R
  * Για παλιά rules χωρίς ενέργειες είναι απλώς το DiffView του κώδικα, όπως πριν.
  */
 export function VersionDiff({ before, after, label: codeLabel }: { before: VersionLike; after: VersionLike; label?: string }) {
+  const tx = useT();
   const withActions = Boolean(before.actions?.length || after.actions?.length);
   const withCode = Boolean(before.code || after.code) || !withActions;
   return (
     <div className="version-diff">
       <ConditionDiff before={before.triggerCondition} after={after.triggerCondition} />
       {withActions && <BranchedActionsDiff before={before.actions ?? []} after={after.actions ?? []} />}
-      {withCode && <DiffView oldText={before.code} newText={after.code} label={withActions ? `Κώδικας · ${codeLabel ?? ''}` : codeLabel} />}
+      {withCode && <DiffView oldText={before.code} newText={after.code} label={withActions ? `${tx('Κώδικας')} · ${codeLabel ?? ''}` : codeLabel} />}
     </div>
   );
 }
@@ -114,6 +124,7 @@ function computeDiff(before: RuleAction[], after: RuleAction[], skip: Set<string
  * ακριβώς το παλιό diff, χωρίς επικεφαλίδες. Ενέργεια που άλλαξε κλάδο φαίνεται μία φορά ως «μετακινήθηκε».
  */
 function BranchedActionsDiff({ before, after }: { before: RuleAction[]; after: RuleAction[] }) {
+  const tx = useT();
   if (![...before, ...after].some((a) => branchOf(a) === 'fail')) return <ActionsDiff before={before} after={after} />;
 
   const prev = new Map(before.map((a) => [a.id, a]));
@@ -125,7 +136,7 @@ function BranchedActionsDiff({ before, after }: { before: RuleAction[]; after: R
       return d.changes.length > 0 || d.reordered;
     });
 
-  if (!moved.length && !sections.length) return <Empty title="Καμία αλλαγή στις ενέργειες" />;
+  if (!moved.length && !sections.length) return <Empty title={tx('Καμία αλλαγή στις ενέργειες')} />;
   return (
     <div className="branch-diffs">
       {moved.map((a) => {
@@ -136,7 +147,7 @@ function BranchedActionsDiff({ before, after }: { before: RuleAction[]; after: R
             <h4 className="action-diff-title">
               <span className="action-index">{index + 1}</span> {label(a)}{' '}
               <span className="action-diff-tag changed">
-                μετακινήθηκε {BRANCH_META[branchOf(from)].tag} → {BRANCH_META[branchOf(a)].tag}
+                {tx('μετακινήθηκε {from} → {to}', { from: BRANCH_META[branchOf(from)].tag, to: BRANCH_META[branchOf(a)].tag })}
               </span>
             </h4>
             {serialize(from) !== serialize(a) && <ChangedFields before={from} after={a} index={index} />}
@@ -147,7 +158,7 @@ function BranchedActionsDiff({ before, after }: { before: RuleAction[]; after: R
         <section key={b} className={`branch-diff branch-${b}`}>
           <h4 className="branch-title">
             <Badge tone={BRANCH_META[b].tone}>{BRANCH_META[b].tag}</Badge>
-            {BRANCH_META[b].title}
+            {tr(BRANCH_META[b].title)}
           </h4>
           <ActionsDiff before={bb} after={aa} skip={skip} />
         </section>
@@ -158,6 +169,7 @@ function BranchedActionsDiff({ before, after }: { before: RuleAction[]; after: R
 
 /** Diff ανά ενέργεια (ταίριασμα με το σταθερό id): μόνο όσες προστέθηκαν, αφαιρέθηκαν ή άλλαξαν. */
 export function ActionsDiff({ before, after, skip }: { before: RuleAction[]; after: RuleAction[]; skip?: Set<string> }) {
+  const tx = useT();
   const { changes, reordered } = computeDiff(before, after, skip);
 
   const counts = {
@@ -166,22 +178,22 @@ export function ActionsDiff({ before, after, skip }: { before: RuleAction[]; aft
     changed: changes.filter((c) => c.kind === 'changed').length,
   };
 
-  if (!changes.length && !reordered) return <Empty title="Καμία αλλαγή στις ενέργειες" />;
+  if (!changes.length && !reordered) return <Empty title={tx('Καμία αλλαγή στις ενέργειες')} />;
 
   return (
     <div className="actions-diff">
       <div className="actions-diff-summary">
-        {counts.added > 0 && <Badge tone="green">+{counts.added} νέες</Badge>}
-        {counts.removed > 0 && <Badge tone="orange">−{counts.removed} αφαιρέθηκαν</Badge>}
-        {counts.changed > 0 && <Badge tone="accent">{counts.changed} άλλαξαν</Badge>}
-        {reordered && <Badge>άλλαξε η σειρά</Badge>}
+        {counts.added > 0 && <Badge tone="green">{tx('+{n} νέες', { n: counts.added })}</Badge>}
+        {counts.removed > 0 && <Badge tone="orange">{tx('−{n} αφαιρέθηκαν', { n: counts.removed })}</Badge>}
+        {counts.changed > 0 && <Badge tone="accent">{tx('{n} άλλαξαν', { n: counts.changed })}</Badge>}
+        {reordered && <Badge>{tx('άλλαξε η σειρά')}</Badge>}
       </div>
       {changes.map((c) => {
         if (c.kind === 'changed')
           return (
             <section key={`c-${c.after.id}`} className="action-diff-block">
               <h4 className="action-diff-title">
-                <span className="action-index">{c.index + 1}</span> {label(c.after)} <span className="action-diff-tag changed">άλλαξε</span>
+                <span className="action-index">{c.index + 1}</span> {label(c.after)} <span className="action-diff-tag changed">{tx('άλλαξε')}</span>
               </h4>
               <ChangedFields before={c.before} after={c.after} index={c.index} />
             </section>
@@ -191,12 +203,12 @@ export function ActionsDiff({ before, after, skip }: { before: RuleAction[]; aft
           <section key={`${c.kind}-${a.id}`} className="action-diff-block">
             <h4 className="action-diff-title">
               <span className="action-index">{c.index + 1}</span> {label(a)}{' '}
-              <span className={`action-diff-tag ${c.kind}`}>{c.kind === 'added' ? 'νέα' : 'αφαιρέθηκε'}</span>
+              <span className={`action-diff-tag ${c.kind}`}>{c.kind === 'added' ? tx('νέα') : tx('αφαιρέθηκε')}</span>
             </h4>
             <DiffView
               oldText={c.kind === 'removed' ? serialize(a) : ''}
               newText={c.kind === 'added' ? serialize(a) : ''}
-              label={`#${c.index + 1} · ${a.typeName ?? 'Περιγραφή'}`}
+              label={`#${c.index + 1} · ${a.typeName ?? tx('Περιγραφή')}`}
             />
           </section>
         );

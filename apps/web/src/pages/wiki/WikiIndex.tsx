@@ -3,9 +3,11 @@ import { Empty, Icon, Loading } from '../../components/ui';
 import { timeAgo } from '../../lib/format';
 import { CATEGORY_LABEL } from './wiki';
 import { useWikiSummary } from './WikiLayout';
+import { tr, useT } from '../../lib/i18n';
 
 /** Δεξί pane όταν δεν έχει επιλεγεί τίποτα: σύντομη επισκόπηση. */
 export default function WikiIndex() {
+  const tx = useT();
   const summary = useWikiSummary();
   if (summary.isPending) return <Loading />;
   const s = summary.data;
@@ -13,9 +15,9 @@ export default function WikiIndex() {
   return (
     <div className="wiki-reading">
       <h1 className="wiki-pane-title">Wiki</h1>
-      <p className="page-subtitle wiki-index-subtitle">Οδηγοί, γενικές πληροφορίες και rules — με τα πεδία myClaim / weDAT μέσα σε κάθε άρθρο.</p>
+      <p className="page-subtitle wiki-index-subtitle">{tx('Οδηγοί, γενικές πληροφορίες και rules — με τα πεδία myClaim / weDAT μέσα σε κάθε άρθρο.')}</p>
 
-      <h2 className="day-title wiki-index-heading">Πρόσφατες αλλαγές</h2>
+      <h2 className="day-title wiki-index-heading">{tx('Πρόσφατες αλλαγές')}</h2>
       {s && s.recent.length ? (
         <ul className="list">
           {s.recent.map((a) => (
@@ -23,7 +25,7 @@ export default function WikiIndex() {
               <Link to={`/wiki/${a.id}`} className="list-row">
                 <div className="list-main">
                   <div className="list-title">{a.title}</div>
-                  <div className="list-sub">{CATEGORY_LABEL[a.category]}</div>
+                  <div className="list-sub">{tr(CATEGORY_LABEL[a.category])}</div>
                 </div>
                 <span className="list-time">{timeAgo(a.updatedAt)}</span>
                 <Icon name="chevron" />
@@ -32,7 +34,7 @@ export default function WikiIndex() {
           ))}
         </ul>
       ) : (
-        <Empty title="Δεν υπάρχουν άρθρα ακόμα" />
+        <Empty title={tx('Δεν υπάρχουν άρθρα ακόμα')} />
       )}
     </div>
   );

@@ -5,7 +5,8 @@ import { ROLE_LABEL } from '../lib/format';
 import { MOD_KEY } from '../lib/customer';
 import { Spotlight } from './Spotlight';
 import { useThemePref } from '../lib/theme';
-import { tr, useLang } from '../lib/i18n';
+import { LANGS, tr, useLang } from '../lib/i18n';
+import { Flag } from './Flag';
 import { Icon, Segmented } from './ui';
 
 // Δύο κύρια σημεία: Πελάτες (αρχική) και Wiki. Το «Όλα» είναι διακριτικό, για ό,τι δεν έχει πελάτη.
@@ -69,7 +70,7 @@ function AccountMenu() {
         <div className="menu" role="menu">
           <div className="menu-header">
             <div className="menu-email">{user.email}</div>
-            <div className="menu-role">{ROLE_LABEL[user.role]}</div>
+            <div className="menu-role">{tr(ROLE_LABEL[user.role], lang)}</div>
           </div>
           <div className="menu-theme">
             <div className="menu-theme-label">{tr('Εμφάνιση', lang)}</div>
@@ -86,15 +87,22 @@ function AccountMenu() {
           </div>
           <div className="menu-theme">
             <div className="menu-theme-label">{tr('Γλώσσα', lang)}</div>
-            <Segmented
-              label="Γλώσσα"
-              value={lang}
-              onChange={setLang}
-              options={[
-                { value: 'el', label: 'Ελληνικά' },
-                { value: 'en', label: 'English' },
-              ]}
-            />
+            <div className="lang-grid" role="group" aria-label={tr('Γλώσσα', lang)}>
+              {LANGS.map((l) => (
+                <button
+                  key={l.value}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={l.value === lang}
+                  lang={l.value}
+                  className={`lang-option${l.value === lang ? ' active' : ''}`}
+                  onClick={() => setLang(l.value)}
+                >
+                  <Flag lang={l.value} />
+                  {l.label}
+                </button>
+              ))}
+            </div>
           </div>
           <Link to="/settings" role="menuitem" className="menu-item">
             {tr('Ρυθμίσεις', lang)}
@@ -151,7 +159,7 @@ export function Layout() {
               <kbd className="kbd">{MOD_KEY} K</kbd>
             </button>
           </div>
-          <nav className="nav-links" aria-label="Κύρια πλοήγηση">
+          <nav className="nav-links" aria-label={tr('Κύρια πλοήγηση', lang)}>
             {LINKS.map((l) => {
               const active = l.match(pathname, c);
               return (
@@ -163,7 +171,7 @@ export function Layout() {
             <Link
               to="/all"
               className={`nav-link nav-link-subtle${isAll(pathname, c) ? ' active' : ''}`}
-              title="Rules, rulesets και workflows χωρίς πελάτη"
+              title={tr('Rules, rulesets και workflows χωρίς πελάτη', lang)}
             >
               {tr('Όλα', lang)}
             </Link>
