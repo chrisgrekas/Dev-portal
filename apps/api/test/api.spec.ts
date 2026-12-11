@@ -807,7 +807,7 @@ describe('Dev Portal API', () => {
       expect((await apply(buf, p.body.token, '901').expect(200)).body).toEqual({ created: 1, updated: 0 });
       const r = await byMyclaimId('901');
       expect(await byMyclaimId('902')).toBeUndefined();
-      expect(r).toMatchObject({ source: 'sync', name: 'MC rule 901', currentVersion: { version: 1, source: 'sync', triggerCondition: 'FieldSet.1.link isNotNull' } });
+      expect(r).toMatchObject({ source: 'sync', name: 'MC rule 901', currentVersion: { version: 1, source: 'sync', triggerCondition: 'FieldSet.1.link\tδεν είναι κενό' } });
       expect(r.extra.myclaim).toMatchObject({ uuid: 'u-901', active: true });
       const [pass, fail] = r.currentVersion.actions;
       expect(pass).toMatchObject({ branch: 'pass', typeName: 'Call Up URL', layout: 'http', title: 'Get data', method: 'myClaim #2', request: '{"vin":"1"}', response: 'return r;' });
@@ -835,6 +835,18 @@ describe('Dev Portal API', () => {
       expect(after.name).toBe('MC renamed');
       expect(after.currentVersion.version).toBe(3);
       expect(after.currentVersion.actions.map((a: any) => [a.title, a.description])).toEqual([['Token', undefined], ['Get data', 'Δική μου περιγραφή'], [undefined, undefined]]);
+    });
+
+    it('the template name becomes the description, until someone writes their own in the portal', async () => {
+      const save = { automatedStrategy: 'SaveTemplateFieldsStrategy', params: { values: { templateId: '9', identifier: 'Save', valueToStore: 'a = 1' } } };
+      const buf = file([rule(975, { passed: [save], failed: [] })], { version: 4, conditionFields: { entities: { 'FieldSet.9': { title: 'Έντυπο', fields: {} } }, groups: {} } });
+      await run(buf, '975');
+      const r = await byMyclaimId('975');
+      expect(r.currentVersion.actions[0]).toMatchObject({ layout: 'code', content: 'a = 1', description: 'Πρότυπο: Έντυπο (9)' });
+      expect((await preview(buf).expect(200)).body.items[0].status).toBe('same');
+      await request(server()).post(`/api/v1/rules/${r.id}/versions`).set(auth())
+        .send({ triggerCondition: r.currentVersion.triggerCondition, actions: [{ ...r.currentVersion.actions[0], description: 'Δική μου' }], reason: 'x' }).expect(201);
+      expect((await preview(buf).expect(200)).body.items[0].status).toBe('same');
     });
 
     it('an archived rule that comes again from myClaim is restored', async () => {

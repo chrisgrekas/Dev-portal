@@ -39,7 +39,7 @@
 ### Rules, workflows και rulesets από το myClaim (δοκιμαστικό)
 Στον πελάτη, tab Rules ή Rulesets -> «Εισαγωγή από myClaim» (editors/admins). Ένας πελάτης τη φορά.
 
-1. Ο σελιδοδείκτης «Εξαγωγή από myClaim» τρέχει στη σελίδα του myClaim με τη συνεδρία που είναι ήδη ανοιχτή. Μόνο διαβάζει (`ListRules`, `GetRule`, `ListRuleSets`, `GetRuleSet`, `ListCustomStatuses`, `GetStatus`) και κατεβάζει ένα `.json`. Δεν κάνει login και δεν διαβάζει ή κρατά token/cookie: οι κλήσεις περνούν από το jQuery της σελίδας.
+1. Ο σελιδοδείκτης «Εξαγωγή από myClaim» τρέχει στη σελίδα του myClaim με τη συνεδρία που είναι ήδη ανοιχτή. Μόνο διαβάζει (`ListRules`, `GetRule`, `ListRuleSets`, `GetRuleSet`, `ListCustomStatuses`, `GetStatus`, `ConditionFields`) και κατεβάζει ένα `.json`. Δεν κάνει login και δεν διαβάζει ή κρατά token/cookie: οι κλήσεις περνούν από το jQuery της σελίδας.
 2. Το αρχείο ανεβαίνει στο portal -> προεπισκόπηση -> επιλογή -> εισαγωγή (όλα μαζί ή τίποτα).
 
 - Ταίριασμα με το `myclaimId`: νέο rule, νέα έκδοση αν άλλαξε κάτι, τίποτα αν είναι ίδιο. Ό,τι λείπει από το αρχείο δεν σβήνεται. Οι περιγραφές ενεργειών που γράφτηκαν στο portal μένουν.

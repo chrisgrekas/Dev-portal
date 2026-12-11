@@ -64,32 +64,118 @@ const isEmpty = (v: unknown) => v === null || v === undefined || v === '' || (ty
 const str = (v: unknown): string => (isEmpty(v) ? '' : typeof v === 'object' ? JSON.stringify(v, null, 2) : String(v));
 const compact = (o: Json): Json => Object.fromEntries(Object.entries(o).filter(([, v]) => !isEmpty(v) && v !== false));
 
-/** Συνθήκη σε αναγνώσιμο κείμενο· ό,τι δεν αναγνωρίζεται μένει JSON, ώστε να μη χαθεί. */
-export function conditionText(condition: unknown): string {
-  const operand = (o: unknown): string => {
-    if (!isObj(o)) return str(o);
-    if (typeof o.field === 'string') return Object.keys(o).every((k) => k === 'field' || k === 'entity')
-      ? [str(o.entity), o.field].filter(Boolean).join('.') : JSON.stringify(o);
-    if (typeof o.operator === 'string') return `(${node(o)})`;
-    return JSON.stringify(o);
-  };
-  const node = (n: unknown): string => {
-    if (!isObj(n) || typeof n.operator !== 'string' || !Array.isArray(n.operands) || Object.keys(n).length !== 2) return JSON.stringify(n);
-    const parts = n.operands.map(operand);
-    if (/^(and|or)$/i.test(n.operator)) return parts.join(` ${n.operator.toUpperCase()} `);
-    return [parts[0], n.operator, parts.slice(1).join(', ')].filter(Boolean).join(' ');
-  };
+/** Ονόματα πεδίων από το myClaim (ConditionFields): οντότητα -> τίτλος και πεδία. Όσα λείπουν μένουν με τον κωδικό τους. */
+export interface FieldName { title: string; list?: Record<string, string> }
+export interface EntityName { title: string; fields: Record<string, FieldName>; aggregated?: Record<string, FieldName> }
+export interface ConditionNames {
+  entities: Map<string, EntityName>;
+  /** πηγές ομάδων της συνθήκης, π.χ. «Attachment» -> «Συνημμένα» */
+  groups: Map<string, EntityName>;
+  statuses: Map<string, string>;
+}
+const NO_NAMES: ConditionNames = { entities: new Map(), groups: new Map(), statuses: new Map() };
+
+// Τελεστές του myClaim στα ελληνικά· όποιος δεν είναι εδώ μένει όπως ήρθε.
+const OPERATORS: Record<string, string> = {
+  in: 'σε', notIn: 'όχι σε', equal: '=', notEqual: '≠', greater: '>', greaterEqual: '≥', lesser: '<', lesserEqual: '≤',
+  isNull: 'είναι κενό', isNotNull: 'δεν είναι κενό',
+};
+const JOIN: Record<string, string> = { and: 'ΚΑΙ', or: 'Ή' };
+
+/**
+ * Συνθήκη σε αναγνώσιμο κείμενο, ένας όρος ανά γραμμή: «πεδίο⇥τελεστής⇥τιμή», με «ΚΑΙ⇥» / «Ή⇥» μπροστά
+ * και δύο κενά εσοχή ανά παρένθεση. Το web το δείχνει με χρώματα· ως κείμενο διαβάζεται κι έτσι.
+ * Ό,τι δεν αναγνωρίζεται μένει JSON, ώστε να μη χαθεί.
+ */
+export function conditionText(condition: unknown, names: ConditionNames = NO_NAMES): string {
   if (isEmpty(condition)) return '';
   const c = condition as Json;
-  if (!Array.isArray(c.filter) || Object.keys(c).length !== 1) return JSON.stringify(condition);
-  return c.filter.map(node).join('\n');
+  const keys = Object.keys(c);
+  if (!isObj(condition) || !Array.isArray(c.filter) || keys.some((k) => k !== 'filter' && k !== 'groups')) return JSON.stringify(condition);
+  const groupDefs = Array.isArray(c.groups) ? c.groups : [];
+  if (c.groups !== undefined && (!Array.isArray(c.groups) || !groupDefs.every((g) => isObj(g) && typeof g.name === 'string' && typeof g.source === 'string'))) {
+    return JSON.stringify(condition);
+  }
+  /** όνομα ομάδας -> πηγή (π.χ. «ΦΩΤΟ» -> «Attachment») */
+  const sources = new Map(groupDefs.map((g) => [str((g as Json).name), str((g as Json).source)] as const));
+  const lines: string[] = [];
+
+  const fieldOf = (o: Json, source: string | null): { label: string; def?: FieldName; status: boolean } => {
+    const field = str(o.field);
+    if (typeof o.group === 'string') {
+      const def = names.groups.get(sources.get(o.group) ?? '');
+      const f = def?.aggregated?.[field] ?? def?.fields[field];
+      return { label: `${o.group} › ${f?.title ?? field}`, def: f, status: false };
+    }
+    if (typeof o.entity === 'string') {
+      const def = names.entities.get(o.entity);
+      const f = def?.fields[field];
+      return { label: def || f ? `${def?.title ?? o.entity} › ${f?.title ?? field}` : `${o.entity}.${field}`, def: f, status: o.entity === 'Claim' && field === 'status' };
+    }
+    const f = source ? names.groups.get(source)?.fields[field] : undefined;
+    return { label: f?.title ?? field, def: f, status: false };
+  };
+  const isField = (o: unknown): o is Json => isObj(o) && typeof o.field === 'string' && Object.keys(o).every((k) => ['field', 'entity', 'group'].includes(k));
+  const isConstant = (o: unknown): o is Json => isObj(o) && 'constant' in o && Object.keys(o).every((k) => k === 'constant' || k === 'type');
+  const value = (o: unknown, left: { def?: FieldName; status: boolean }, source: string | null): string => {
+    if (isField(o)) return fieldOf(o, source).label;
+    if (!isConstant(o)) return JSON.stringify(o);
+    const one = (v: unknown) => {
+      if (typeof v === 'boolean') return v ? 'ναι' : 'όχι';
+      const s = typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v ?? '');
+      if (left.status) return names.statuses.get(s) ?? left.def?.list?.[s] ?? `myClaim #${s}`;
+      return left.def?.list?.[s] ?? (s === '' ? '«»' : s);
+    };
+    return (Array.isArray(o.constant) ? o.constant : [o.constant]).map(one).join(', ');
+  };
+  const isNode = (n: unknown): n is Json & { operator: string; operands: unknown[] } =>
+    isObj(n) && typeof n.operator === 'string' && Array.isArray(n.operands) && Object.keys(n).length === 2;
+  const isJoin = (n: unknown): n is Json & { operator: string; operands: unknown[] } => isNode(n) && n.operator in JOIN && n.operands.length > 0;
+
+  const emit = (n: unknown, depth: number, join: string | null, source: string | null) => {
+    const pad = '  '.repeat(depth);
+    const pre = join ? `${join}\t` : '';
+    if (isJoin(n)) {
+      if (n.operands.length === 1) return emit(n.operands[0], depth, join, source);
+      lines.push(`${pad}${pre}(`);
+      list(n.operator, n.operands, depth + 1, source);
+      lines.push(`${pad})`);
+      return;
+    }
+    if (!isNode(n) || !n.operands.length || !(isField(n.operands[0]) || isConstant(n.operands[0]))) {
+      lines.push(`${pad}${pre}${JSON.stringify(n)}`);
+      return;
+    }
+    // αριστερά συνήθως πεδίο· σπάνια σταθερά (π.χ. «1 = 1», πάντα αληθές)
+    const left = isField(n.operands[0]) ? fieldOf(n.operands[0], source) : { label: value(n.operands[0], { status: false }, source), status: false };
+    const right = n.operands.slice(1).map((o) => value(o, left, source)).join(', ');
+    lines.push(`${pad}${pre}${[left.label, OPERATORS[n.operator] ?? n.operator, right].filter(Boolean).join('\t')}`);
+  };
+  /** τα μέλη ενός ΚΑΙ / Ή: όμοια φωλιασμένα ενώνονται, διαφορετικά μπαίνουν σε παρένθεση */
+  const list = (op: string, items: unknown[], depth: number, source: string | null) => {
+    const flat = items.flatMap((x) => (isJoin(x) && x.operator === op ? x.operands : [x]));
+    flat.forEach((x, i) => emit(x, depth, i ? JOIN[op] : null, source));
+  };
+  /** ένα φίλτρο (λίστα όρων με ΚΑΙ)· αν είναι ένα μόνο ΚΑΙ / Ή, χωρίς παρένθεση */
+  const top = (filter: unknown[], depth: number, source: string | null) =>
+    filter.length === 1 && isJoin(filter[0]) ? list(filter[0].operator, filter[0].operands, depth, source) : list('and', filter, depth, source);
+
+  for (const g of groupDefs as Json[]) {
+    const source = str(g.source);
+    const filter = Array.isArray(g.filter) ? g.filter : [];
+    lines.push(`Ομάδα «${str(g.name)}»: ${names.groups.get(source)?.title ?? source}${filter.length ? ', όπου' : ''}`);
+    top(filter, 1, source);
+  }
+  if (groupDefs.length && c.filter.length) lines.push('');
+  top(c.filter, 0, null);
+  return lines.join('\n');
 }
 
 export interface MyclaimStatus { id: string; name: string | null }
 /** id -> όνομα. Τα έτοιμα statuses του myClaim (π.χ. «Έκλεισε») δεν είναι στη λίστα, οπότε μένουν με τον αριθμό τους. */
 type StatusNames = Map<string, string>;
 /** Ονόματα από το ίδιο αρχείο: statuses, workflows (από τη λίστα του myClaim) και rules. */
-interface Names { statuses: StatusNames; workflows: Map<string, string>; rules: Map<string, string> }
+interface Names { statuses: StatusNames; workflows: Map<string, string>; rules: Map<string, string>; fields: ConditionNames }
 
 function mapAction(raw: unknown, branch: RuleBranch, seen: Map<string, number>, names: Names): { action: RuleAction; options: Json; ref?: string } {
   const a = isObj(raw) ? raw : {};
@@ -118,6 +204,16 @@ function mapAction(raw: unknown, branch: RuleBranch, seen: Map<string, number>, 
     };
   }
   const typeName = strategy.replace(/(.)Strategy$/, '$1');
+  // ο κώδικας που γράφει στα πεδία του προτύπου, όπως τον δείχνει ο editor του myClaim· το πρότυπο με το όνομά του
+  if (strategy === 'SaveTemplateFieldsStrategy' && typeof values.valueToStore === 'string') {
+    const { valueToStore, identifier: _title, ...rest } = values;
+    const id = str(values.templateId);
+    const name = names.fields.entities.get(`FieldSet.${id}`)?.title;
+    return {
+      action: { ...base, typeName, layout: 'code', content: valueToStore, description: id ? `Πρότυπο: ${name ? `${name} (${id})` : `myClaim #${id}`}` : undefined },
+      options: compact({ ...flags, ...rest }),
+    };
+  }
   if (typeName === 'SetStatus' && !isEmpty(values.setStatus)) {
     const targets = (Array.isArray(values.setStatus) ? values.setStatus : [values.setStatus]).map(str);
     return {
@@ -158,6 +254,7 @@ function tooLong(r: MappedRule): string | null {
     ...r.actions.flatMap((a, i) => [
       over(`Ενέργεια ${i + 1}, τύπος`, a.typeName, 80),
       over(`Ενέργεια ${i + 1}, τίτλος`, a.title, MAX.short),
+      over(`Ενέργεια ${i + 1}, περιγραφή`, a.description, MAX.text),
       over(`Ενέργεια ${i + 1}, status`, a.statusName, MAX.short),
       over(`Ενέργεια ${i + 1}, μέθοδος`, a.method, MAX.short),
       over(`Ενέργεια ${i + 1}, URL`, a.url, MAX.url),
@@ -177,7 +274,7 @@ function mapRule(raw: unknown, names: Names): MappedRule {
     myclaimId,
     name: str(r.name).trim(),
     active: r.active === true || r.active === 'true',
-    triggerCondition: conditionText(r.condition),
+    triggerCondition: conditionText(r.condition, names.fields),
     actions: mapped.map((m) => m.action),
     ruleRefs: Object.fromEntries(mapped.filter((m) => m.ref).map((m) => [m.action.id, m.ref!])),
     extra: {
@@ -320,6 +417,31 @@ function mapRuleset(raw: unknown, names: StatusNames, workflowNames: Map<string,
   return r;
 }
 
+/** Τα ονόματα πεδίων του αρχείου (έκδοση 4). Μόνο κείμενα· ό,τι άλλο αγνοείται. */
+function fieldNames(raw: unknown): Omit<ConditionNames, 'statuses'> {
+  const text = (v: unknown, max: number = MAX.short) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
+  const fieldsOf = (v: unknown): Record<string, FieldName> => {
+    const out: Record<string, FieldName> = {};
+    if (!isObj(v)) return out;
+    for (const [k, f] of Object.entries(v).slice(0, 2000)) {
+      const title = isObj(f) ? text(f.title) : null;
+      if (!title) continue;
+      const list = isObj(f) && isObj(f.list)
+        ? Object.fromEntries(Object.entries(f.list).slice(0, 2000).map(([id, n]) => [id, text(n)] as const).filter((e): e is [string, string] => e[1] !== null))
+        : {};
+      out[k] = Object.keys(list).length ? { title, list } : { title };
+    }
+    return out;
+  };
+  const entitiesOf = (v: unknown) => new Map(
+    (isObj(v) ? Object.entries(v).slice(0, 2000) : [])
+      .filter((e): e is [string, Json] => isObj(e[1]) && text(e[1].title) !== null)
+      .map(([k, e]) => [k, { title: text(e.title)!, fields: fieldsOf(e.fields), aggregated: fieldsOf(e.aggregated) }] as const),
+  );
+  const r = isObj(raw) ? raw : {};
+  return { entities: entitiesOf(r.entities), groups: entitiesOf(r.groups) };
+}
+
 export function parseMyclaimFile(buffer: Buffer): MyclaimFile {
   let data: unknown;
   try {
@@ -331,7 +453,7 @@ export function parseMyclaimFile(buffer: Buffer): MyclaimFile {
   if (!isObj(data) || data.format !== MYCLAIM_FORMAT || !Array.isArray(data.rules)) {
     throw new BadRequestException('Δεν είναι αρχείο εξαγωγής από το myClaim.');
   }
-  if (data.version !== 3 || !Array.isArray(data.statuses) || !Array.isArray(data.statusDetails)) {
+  if ((data.version !== 3 && data.version !== 4) || !Array.isArray(data.statuses) || !Array.isArray(data.statusDetails)) {
     throw new BadRequestException('Το αρχείο είναι από παλιό σελιδοδείκτη. Σύρε ξανά τον σελιδοδείκτη από εδώ και κάνε νέα εξαγωγή.');
   }
   const names: StatusNames = new Map(data.statuses.filter(isObj).map((s) => [str(s.id), str(s.name).trim()] as const).filter(([id, name]) => id && name));
@@ -344,7 +466,8 @@ export function parseMyclaimFile(buffer: Buffer): MyclaimFile {
   const workflows = mapWorkflows(data.statusDetails, workflowNames, names, own);
   if (workflows.length > MAX_RULES) throw new BadRequestException(`Το αρχείο έχει πάνω από ${MAX_RULES} workflows.`);
   const ruleNames = new Map(data.rules.filter(isObj).map((r) => [str(r.id), str(r.name).trim()] as const).filter(([id, n]) => id && n));
-  const rules = data.rules.map((r) => mapRule(r, { statuses: names, workflows: workflowNames, rules: ruleNames }));
+  const fields = { ...fieldNames(data.conditionFields), statuses: names };
+  const rules = data.rules.map((r) => mapRule(r, { statuses: names, workflows: workflowNames, rules: ruleNames, fields }));
   const rulesets = rawRulesets.map((r) => mapRuleset(r, names, workflowNames));
   for (const list of [rules, rulesets]) {
     if (new Set(list.map((r) => r.myclaimId)).size !== list.length) throw new BadRequestException('Το αρχείο έχει το ίδιο rule ή ruleset δύο φορές.');

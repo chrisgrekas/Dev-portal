@@ -2,17 +2,38 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { RuleAction } from '../../api/types';
 import { BRANCH_META, BRANCHES, inBranch, methodTone } from '../../lib/actions';
+import { parseCondition } from '../../lib/condition';
 import { useCustomerContext } from '../../lib/customer';
 import { CodeView, CopyIcon } from '../Code';
 import { Badge, Icon, Segmented } from '../ui';
 
-/** Λεπτή μπάρα «Trigger / Condition» στην κορυφή του Action Stack. */
+/** Λεπτή μπάρα «Trigger / Condition» στην κορυφή του Action Stack· οι συνθήκες από myClaim ένας όρος ανά γραμμή. */
 export function ConditionBar({ condition }: { condition: string }) {
+  const lines = parseCondition(condition);
   return (
-    <div className="condition-bar">
+    <div className={`condition-bar${lines ? ' condition-bar-rich' : ''}`}>
       <span className="condition-label">Trigger / Condition</span>
-      <code className="condition-text">{condition}</code>
-      <CopyIcon text={condition} label="Αντιγραφή συνθήκης" />
+      {lines ? (
+        <div className="condition-lines">
+          {lines.map((l, i) => (
+            <div key={i} className="condition-line" style={{ paddingLeft: l.depth * 20 }}>
+              {l.join && <span className="condition-join">{l.join}</span>}
+              {l.kind === 'term' ? (
+                <>
+                  <span className="condition-field">{l.field}</span>
+                  <span className="condition-op">{l.op}</span>
+                  {l.value && <span className="condition-value">{l.value}</span>}
+                </>
+              ) : (
+                <span className={/^[()]$/.test(l.text) ? 'condition-paren' : 'condition-note'}>{l.text}</span>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <code className="condition-text">{condition}</code>
+      )}
+      <CopyIcon text={condition.replace(/\t/g, ' ')} label="Αντιγραφή συνθήκης" />
     </div>
   );
 }

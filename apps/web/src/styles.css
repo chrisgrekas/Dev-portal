@@ -3474,6 +3474,63 @@ button.flow-transition:hover {
   color: var(--text);
   overflow-wrap: anywhere;
 }
+.condition-bar-rich {
+  align-items: flex-start;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+.condition-bar-rich .condition-label {
+  padding-top: 3px;
+}
+.condition-lines {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--text);
+}
+.condition-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.condition-field {
+  font-weight: 600;
+}
+.condition-op,
+.condition-join {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 18px;
+}
+.condition-op {
+  background: var(--surface);
+  color: var(--accent-text);
+}
+.condition-join {
+  background: var(--accent-text);
+  color: var(--surface);
+  letter-spacing: 0.04em;
+}
+.condition-value {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+.condition-paren {
+  font-family: var(--mono);
+  color: var(--text-2, var(--text));
+}
+.condition-note {
+  color: var(--text-2, var(--text));
+  font-style: italic;
+}
 .action-list {
   list-style: none;
   margin: 0;

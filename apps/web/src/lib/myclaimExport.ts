@@ -1,7 +1,8 @@
 // Ο σελιδοδείκτης «Εξαγωγή από myClaim»: τρέχει μέσα στη σελίδα του myClaim, με τη συνεδρία που έχει ήδη ανοίξει ο χρήστης.
 
 /**
- * Μόνο διαβάζει (ListRules, GetRule, ListRuleSets, GetRuleSet, ListCustomStatuses, GetStatus) και κατεβάζει ένα αρχείο· δεν στέλνει τίποτα πουθενά.
+ * Μόνο διαβάζει (ListRules, GetRule, ListRuleSets, GetRuleSet, ListCustomStatuses, GetStatus, ConditionFields) και κατεβάζει ένα αρχείο·
+ * δεν στέλνει τίποτα πουθενά.
  * Οι κλήσεις γίνονται με το jQuery της ίδιας της σελίδας: ό,τι headers βάζει εκείνη, μπαίνουν μόνα τους,
  * οπότε ο κώδικας δεν διαβάζει και δεν κρατά κανένα token ή cookie.
  *
@@ -122,6 +123,75 @@ async function exportRules() {
       warnings.push(`Τα rulesets δεν διαβάστηκαν (${message(e)}). Το αρχείο έχει μόνο rules.`);
     }
 
+    // Ονόματα πεδίων για τις συνθήκες (π.χ. Claim.status -> «Εντολή εργασίας › Κατάσταση») και ονόματα προτύπων,
+    // όπως τα δείχνει ο editor συνθηκών του myClaim. Μπαίνουν μόνο όσα χρησιμοποιούν τα rules.
+    // Αν αποτύχει, η εξαγωγή συνεχίζει: οι συνθήκες απλώς δείχνουν τους κωδικούς.
+    let conditionFields: unknown = null;
+    try {
+      const entitiesUsed = new Map<string, Set<string>>();
+      const sourcesUsed = new Map<string, Set<string>>();
+      const use = (m: Map<string, Set<string>>, key: string, field?: string) => {
+        const set = m.get(key) ?? m.set(key, new Set()).get(key)!;
+        if (field) set.add(field);
+      };
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const walk = (n: any, source: string | null, groups: Map<string, string>) => {
+        if (!n || typeof n !== 'object') return;
+        if (Array.isArray(n.operands)) return n.operands.forEach((o: unknown) => walk(o, source, groups));
+        if (typeof n.field !== 'string') return;
+        if (typeof n.entity === 'string') use(entitiesUsed, n.entity, n.field);
+        else if (typeof n.group === 'string' && groups.has(n.group)) use(sourcesUsed, groups.get(n.group)!, n.field);
+        else if (source) use(sourcesUsed, source, n.field);
+      };
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      for (const r of rules as any[]) {
+        const c = r?.condition;
+        const groups = new Map<string, string>();
+        for (const g of Array.isArray(c?.groups) ? c.groups : []) {
+          if (typeof g?.name !== 'string' || typeof g?.source !== 'string') continue;
+          groups.set(g.name, g.source);
+          use(sourcesUsed, g.source);
+          for (const f of Array.isArray(g.filter) ? g.filter : []) walk(f, g.source, groups);
+        }
+        for (const f of Array.isArray(c?.filter) ? c.filter : []) walk(f, null, groups);
+        for (const a of [...(r?.passed ?? []), ...(r?.failed ?? [])]) {
+          const id = String(a?.params?.values?.templateId ?? '');
+          if (a?.automatedStrategy === 'SaveTemplateFieldsStrategy' && /^\d+$/.test(id)) use(entitiesUsed, `FieldSet.${id}`);
+        }
+      }
+      const base = '/myClaim/json/helper/ConditionFields?conditionFieldsType=SQL_PROVIDER';
+      box.textContent = 'Εξαγωγή ονομάτων πεδίων…';
+      const all = (await call(base))?.data;
+      if (!all || typeof all.entities !== 'object') throw new Error('άγνωστη απάντηση');
+      const entities = { ...all.entities };
+      // τα πεδία κάθε προτύπου έρχονται μόνο με δική του κλήση
+      for (const key of entitiesUsed.keys()) {
+        const id = /^FieldSet\.(\d+)$/.exec(key)?.[1];
+        if (!id) continue;
+        try {
+          const t = (await call(`${base}&templateId=${encodeURIComponent(id)}`))?.data?.entities?.[key];
+          if (t) entities[key] = t;
+        } catch (e) {
+          warnings.push(`Δεν διαβάστηκαν τα πεδία του προτύπου ${id}: ${message(e)}`);
+        }
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      // μόνο τίτλοι και λίστες τιμών, μόνο για όσα πεδία χρησιμοποιούνται
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const pick = (defs: any, used: Map<string, Set<string>>) =>
+        Object.fromEntries(
+          [...used].filter(([k]) => defs?.[k]?.title).map(([k, fields]) => {
+            const d = defs[k];
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const only = (src: any) => Object.fromEntries([...fields].filter((f) => src?.[f]?.title).map((f) => [f, { title: src[f].title, list: src[f].list }]));
+            return [k, { title: d.title, fields: only(d.fields), aggregated: only(d.aggregated) }];
+          }),
+        );
+      conditionFields = { entities: pick(entities, entitiesUsed), groups: pick(all.groups, sourcesUsed) };
+    } catch (e) {
+      warnings.push(`Τα ονόματα των πεδίων δεν διαβάστηκαν (${message(e)}). Οι συνθήκες θα δείχνουν τους κωδικούς των πεδίων.`);
+    }
+
     // Statuses: μόνο του ίδιου ιδιοκτήτη με τα rules / rulesets. Η λίστα του myClaim μπορεί να έχει και statuses
     // άλλων (ίδιο δίκτυο), που δεν μας αφορούν και συχνά δεν επιτρέπεται να διαβαστούν.
     // Rules και rulesets έχουν μόνο τον αριθμό κάθε status. Χωρίς τα ονόματα σταματάμε: αλλιώς μια μισή εξαγωγή
@@ -182,7 +252,10 @@ async function exportRules() {
       await new Promise((r) => setTimeout(r, 150));
     }
 
-    const file = { format: 'devportal-myclaim-rules', version: 3, customerNumber, exportedAt: new Date().toISOString(), warnings, statuses, statusDetails, workflows, rules, rulesets };
+    const file = {
+      format: 'devportal-myclaim-rules', version: 4, customerNumber, exportedAt: new Date().toISOString(), warnings,
+      statuses, statusDetails, workflows, conditionFields, rules, rulesets,
+    };
     const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 1)], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url;

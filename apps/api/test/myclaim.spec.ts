@@ -1,15 +1,82 @@
 // Καθαρές συναρτήσεις της εισαγωγής από myClaim. Όλα τα δεδομένα είναι φανταστικά.
-import { conditionText, parseMyclaimFile } from '../src/rules/myclaim-map';
+import { conditionText, parseMyclaimFile, type ConditionNames, type EntityName } from '../src/rules/myclaim-map';
 
 describe('myClaim: conditionText', () => {
   it('is readable and never drops what it does not know', () => {
     const leaf = { operator: 'isNotNull', operands: [{ field: 'link', entity: 'FieldSet.1' }] };
     expect(conditionText({})).toBe('');
-    expect(conditionText({ filter: [leaf] })).toBe('FieldSet.1.link isNotNull');
-    expect(conditionText({ filter: [{ operator: 'or', operands: [leaf, { operator: 'eq', operands: [{ field: 'a' }, 5] }] }] }))
-      .toBe('(FieldSet.1.link isNotNull) OR (a eq 5)');
+    expect(conditionText({ filter: [leaf] })).toBe('FieldSet.1.link\tδεν είναι κενό');
+    expect(conditionText({ filter: [{ operator: 'or', operands: [leaf, { operator: 'eq', operands: [{ field: 'a' }, { constant: 5, type: 'number' }] }] }] }))
+      .toBe('FieldSet.1.link\tδεν είναι κενό\nΉ\ta\teq\t5');
     expect(conditionText({ filter: [{ ...leaf, negate: true }] })).toContain('"negate":true');
     expect(conditionText({ script: 'x' })).toBe('{"script":"x"}');
+  });
+
+  it('με τα ονόματα πεδίων του αρχείου: «Εντολή εργασίας › Κατάσταση σε …», παρενθέσεις και ομάδες', () => {
+    const names: ConditionNames = {
+      entities: new Map<string, EntityName>([
+        ['Claim', { title: 'Εντολή εργασίας', fields: { status: { title: 'Κατάσταση', list: { '10': 'Δοκιμή - Έναρξη*' } } } }],
+        ['FieldSet.7', { title: 'Πρότυπο Α', fields: { flow: { title: 'flow (flow)' } } }],
+      ]),
+      groups: new Map([['Attachment', { title: 'Συνημμένα', fields: { doc: { title: 'Έγγραφο', list: { '3': 'Τιμολόγιο' } } }, aggregated: { count: { title: 'Ποσότητα' } } }]]),
+      statuses: new Map([['11', 'Έλεγχος']]),
+    };
+    const field = (entity: string, f: string) => ({ entity, field: f });
+    const condition = {
+      groups: [{ source: 'Attachment', name: 'ΦΩΤΟ', filter: [{ operator: 'equal', operands: [{ field: 'doc' }, { constant: 3, type: 'number' }] }] }],
+      filter: [
+        { operator: 'in', operands: [field('Claim', 'status'), { constant: ['11', '10', '99'], type: 'list' }] },
+        { operator: 'or', operands: [
+          { operator: 'equal', operands: [field('FieldSet.7', 'flow'), { constant: 'Extra', type: 'string' }] },
+          { operator: 'isNull', operands: [field('FieldSet.8', 'x')] },
+        ] },
+        { operator: 'greaterEqual', operands: [{ group: 'ΦΩΤΟ', field: 'count' }, { constant: 2, type: 'number' }] },
+        { operator: 'equal', operands: [{ constant: '1', type: 'string' }, { constant: '1', type: 'string' }] },
+      ],
+    };
+    expect(conditionText(condition, names).split('\n')).toEqual([
+      'Ομάδα «ΦΩΤΟ»: Συνημμένα, όπου',
+      '  Έγγραφο\t=\tΤιμολόγιο',
+      '',
+      // τα ονόματα statuses του αρχείου πρώτα, μετά η λίστα του πεδίου, αλλιώς ο κωδικός
+      'Εντολή εργασίας › Κατάσταση\tσε\tΈλεγχος, Δοκιμή - Έναρξη*, myClaim #99',
+      'ΚΑΙ\t(',
+      '  Πρότυπο Α › flow (flow)\t=\tExtra',
+      '  Ή\tFieldSet.8.x\tείναι κενό',
+      ')',
+      'ΚΑΙ\tΦΩΤΟ › Ποσότητα\t≥\t2',
+      'ΚΑΙ\t1\t=\t1',
+    ]);
+  });
+});
+
+describe('myClaim: αρχείο έκδοσης 4 (ονόματα πεδίων)', () => {
+  it('SaveTemplateFields: ο κώδικας με γραμμές και το πρότυπο με το όνομά του· η συνθήκη με ονόματα', () => {
+    const code = 'function pad(n) {\n  return n;\n}';
+    const file = {
+      format: 'devportal-myclaim-rules', version: 4, customerNumber: '1', rulesets: [], statuses: [{ id: 11, name: 'Έλεγχος' }], statusDetails: [], workflows: [],
+      conditionFields: {
+        entities: { Claim: { title: 'Εντολή εργασίας', fields: { status: { title: 'Κατάσταση' } } }, 'FieldSet.7': { title: 'Πρότυπο Α', fields: {} } },
+        groups: {},
+      },
+      rules: [{
+        id: 1, name: 'Κύριο',
+        condition: { filter: [{ operator: 'in', operands: [{ entity: 'Claim', field: 'status' }, { constant: ['11'], type: 'list' }] }] },
+        passed: [
+          { automatedStrategy: 'SaveTemplateFieldsStrategy', params: { values: { templateId: 7, valueToStore: code } } },
+          { automatedStrategy: 'SaveTemplateFieldsStrategy', params: { values: { templateId: 8, valueToStore: 'x' } } },
+        ],
+        failed: [],
+      }],
+    };
+    const [r] = parseMyclaimFile(Buffer.from(JSON.stringify(file))).rules;
+    expect(r.error).toBeNull();
+    expect(r.triggerCondition).toBe('Εντολή εργασίας › Κατάσταση\tσε\tΈλεγχος');
+    expect(r.actions.map((a) => [a.layout, a.content, a.description])).toEqual([
+      ['code', code, 'Πρότυπο: Πρότυπο Α (7)'],
+      ['code', 'x', 'Πρότυπο: myClaim #8'],
+    ]);
+    expect(r.extra.actionOptions).toMatchObject({ [r.actions[0].id]: { templateId: 7 } });
   });
 });
 

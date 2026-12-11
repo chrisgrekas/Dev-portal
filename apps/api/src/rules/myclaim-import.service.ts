@@ -189,11 +189,11 @@ export class MyclaimImportService {
         continue;
       }
       const v = latest.find((x) => x.ruleId === old?.id);
-      // οι περιγραφές γράφονται στο portal και δεν υπάρχουν στο myClaim: μένουν στην ίδια ενέργεια. Ίδια και ο ελεύθερος κώδικας.
+      // οι περιγραφές που γράφτηκαν στο portal μένουν στην ίδια ενέργεια· αλλιώς μπαίνει αυτή του mapper (π.χ. όνομα προτύπου). Ίδια και ο ελεύθερος κώδικας.
       const descriptions = new Map((v?.actions ?? []).map((a) => [a.id, a.description]));
       item.content = await this.rulesSvc.normalize({
         code: v?.code, triggerCondition: rule.triggerCondition,
-        actions: rule.actions.map((a) => ({ ...withTarget(a, rule.ruleRefs[a.id], portalIds), description: descriptions.get(a.id) })),
+        actions: rule.actions.map((a) => ({ ...withTarget(a, rule.ruleRefs[a.id], portalIds), description: descriptions.get(a.id) || a.description })),
       });
       const later = [...new Set(Object.values(rule.ruleRefs).filter((ref) => !portalIds.has(ref) && inFile.has(ref)))];
       if (later.length) {
