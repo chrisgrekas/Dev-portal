@@ -175,7 +175,16 @@ export interface MyclaimStatus { id: string; name: string | null }
 /** id -> όνομα. Τα έτοιμα statuses του myClaim (π.χ. «Έκλεισε») δεν είναι στη λίστα, οπότε μένουν με τον αριθμό τους. */
 type StatusNames = Map<string, string>;
 /** Ονόματα από το ίδιο αρχείο: statuses, workflows (από τη λίστα του myClaim) και rules. */
-interface Names { statuses: StatusNames; workflows: Map<string, string>; rules: Map<string, string>; fields: ConditionNames }
+interface Names {
+  statuses: StatusNames; workflows: Map<string, string>; rules: Map<string, string>; fields: ConditionNames;
+  /** παράμετρος ενέργειας -> τιμή -> όνομα, από τις λίστες του myClaim (π.χ. customTagsOfClaim -> 2203 -> «…») */
+  options: Map<string, Map<string, string>>;
+}
+
+const listOf = (v: unknown) => (Array.isArray(v) ? v : [v]).map(str).filter(Boolean);
+
+// Παράμετροι του CustomTag όπως τις γράφει το παράθυρο «Επεξεργασία παραμέτρων» του myClaim
+const TAG_LABELS: Record<string, string> = { customTagsOfClaim: 'Χαρακτηριστικά', CustomerRole: 'Ρόλοι πελατών', add_remove_replace: 'Λειτουργία' };
 
 function mapAction(raw: unknown, branch: RuleBranch, seen: Map<string, number>, names: Names): { action: RuleAction; options: Json; ref?: string } {
   const a = isObj(raw) ? raw : {};
@@ -192,15 +201,17 @@ function mapAction(raw: unknown, branch: RuleBranch, seen: Map<string, number>, 
 
   if (strategy === 'CallUrlStrategy') {
     const { url, http_methods, http_header, requestParams, responseMap, identifier: _title, ...rest } = values;
-    const codes = (Array.isArray(http_methods) ? http_methods : [http_methods]).map(str).filter(Boolean);
+    const codes = listOf(http_methods);
+    const methods = names.options.get('http_methods');
+    const named = codes.length > 0 && codes.every((c) => methods?.has(c));
     return {
       action: {
         ...base, typeName: 'Call Up URL', layout: 'http',
-        // δεν ξέρουμε τι σημαίνει κάθε κωδικός (π.χ. 2), οπότε δεν μαντεύουμε
-        method: codes.length ? `myClaim #${codes.join(', #')}` : undefined,
+        // χωρίς τα ονόματα από το αρχείο δεν ξέρουμε τι σημαίνει κάθε κωδικός (π.χ. 2), οπότε δεν μαντεύουμε
+        method: named ? codes.map((c) => methods!.get(c)).join(', ') : codes.length ? `myClaim #${codes.join(', #')}` : undefined,
         url: str(url), headers: str(http_header), request: str(requestParams), response: str(responseMap),
       },
-      options: compact({ ...flags, ...rest }),
+      options: compact({ ...flags, ...rest, ...(named ? { http_methods } : {}) }),
     };
   }
   const typeName = strategy.replace(/(.)Strategy$/, '$1');
@@ -212,6 +223,19 @@ function mapAction(raw: unknown, branch: RuleBranch, seen: Map<string, number>, 
     return {
       action: { ...base, typeName, layout: 'code', content: valueToStore, description: id ? `Πρότυπο: ${name ? `${name} (${id})` : `myClaim #${id}`}` : undefined },
       options: compact({ ...flags, ...rest }),
+    };
+  }
+  // χαρακτηριστικά φακέλου: «παράμετρος⇥τιμή» ανά γραμμή, με ονόματα· οι κωδικοί μένουν στις επιλογές της ενέργειας
+  if (strategy.startsWith('CustomTagStrategy') && !isEmpty(values.customTagsOfClaim)) {
+    const { identifier: _title, ...params } = values;
+    const nameOf = (key: string, v: string) =>
+      names.options.get(key)?.get(v) ??
+      (key === 'CustomerRole' ? (v === 'INSURANCE' ? 'Ασφαλιστική εταιρεία' : ROLES[v] ?? v) : key === 'add_remove_replace' && v === '0' ? 'Προσθήκη' : key in TAG_LABELS ? `myClaim #${v}` : v);
+    const line = (key: string) => `${TAG_LABELS[key] ?? key}\t${listOf(params[key]).map((v) => nameOf(key, v).replace(/\s+/g, ' ')).join(', ')}`;
+    const keys = [...Object.keys(TAG_LABELS), ...Object.keys(params).filter((k) => !(k in TAG_LABELS))].filter((k) => !isEmpty(params[k]));
+    return {
+      action: { ...base, typeName, layout: 'text', content: keys.map(line).join('\n') },
+      options: compact({ ...flags, ...params }),
     };
   }
   if (typeName === 'SetStatus' && !isEmpty(values.setStatus)) {
@@ -467,7 +491,12 @@ export function parseMyclaimFile(buffer: Buffer): MyclaimFile {
   if (workflows.length > MAX_RULES) throw new BadRequestException(`Το αρχείο έχει πάνω από ${MAX_RULES} workflows.`);
   const ruleNames = new Map(data.rules.filter(isObj).map((r) => [str(r.id), str(r.name).trim()] as const).filter(([id, n]) => id && n));
   const fields = { ...fieldNames(data.conditionFields), statuses: names };
-  const rules = data.rules.map((r) => mapRule(r, { statuses: names, workflows: workflowNames, rules: ruleNames, fields }));
+  const options = new Map(Object.entries(isObj(data.listOptions) ? data.listOptions : {}).slice(0, 100).map(([key, list]) => [
+    key,
+    new Map(Object.entries(isObj(list) ? list : {}).slice(0, 2000)
+      .filter((e): e is [string, string] => typeof e[1] === 'string' && e[1].trim() !== '').map(([id, n]) => [id, n.trim().slice(0, MAX.short)] as const)),
+  ] as const));
+  const rules = data.rules.map((r) => mapRule(r, { statuses: names, workflows: workflowNames, rules: ruleNames, fields, options }));
   const rulesets = rawRulesets.map((r) => mapRuleset(r, names, workflowNames));
   for (const list of [rules, rulesets]) {
     if (new Set(list.map((r) => r.myclaimId)).size !== list.length) throw new BadRequestException('Το αρχείο έχει το ίδιο rule ή ruleset δύο φορές.');

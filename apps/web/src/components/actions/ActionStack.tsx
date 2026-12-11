@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { RuleAction } from '../../api/types';
 import { BRANCH_META, BRANCHES, inBranch, methodTone } from '../../lib/actions';
-import { parseCondition } from '../../lib/condition';
+import { parseCondition, parseParams } from '../../lib/condition';
 import { useCustomerContext } from '../../lib/customer';
 import { CodeView, CopyIcon } from '../Code';
 import { Badge, Icon, Segmented } from '../ui';
@@ -91,13 +91,24 @@ function ActionCard({ action, index }: { action: RuleAction; index: number }) {
       );
       break;
     case 'code':
-    case 'text':
-      body = action.content?.trim() ? (
+    case 'text': {
+      const params = action.layout === 'text' && action.content ? parseParams(action.content) : null;
+      body = params ? (
+        <dl className="action-params">
+          {params.map((p, i) => (
+            <div key={i}>
+              <dt>{p.name}</dt>
+              <dd>{p.value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : action.content?.trim() ? (
         <CodeView code={action.content} label={action.layout === 'code' ? 'Κώδικας' : (action.typeName ?? 'Κείμενο')} />
       ) : action.description ? null : (
         <p className="action-muted">Κενό.</p>
       );
       break;
+    }
     case 'rule_ref':
       body = action.targetRuleId ? (
         <Link to={ctx.link(`/rules/${action.targetRuleId}`)} className="action-rule-link">

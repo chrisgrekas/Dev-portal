@@ -1,7 +1,7 @@
 // Ο σελιδοδείκτης «Εξαγωγή από myClaim»: τρέχει μέσα στη σελίδα του myClaim, με τη συνεδρία που έχει ήδη ανοίξει ο χρήστης.
 
 /**
- * Μόνο διαβάζει (ListRules, GetRule, ListRuleSets, GetRuleSet, ListCustomStatuses, GetStatus, ConditionFields) και κατεβάζει ένα αρχείο·
+ * Μόνο διαβάζει (ListRules, GetRule, ListRuleSets, GetRuleSet, ListCustomStatuses, GetStatus, ConditionFields, GetListSourceOptions) και κατεβάζει ένα αρχείο·
  * δεν στέλνει τίποτα πουθενά.
  * Οι κλήσεις γίνονται με το jQuery της ίδιας της σελίδας: ό,τι headers βάζει εκείνη, μπαίνουν μόνα τους,
  * οπότε ο κώδικας δεν διαβάζει και δεν κρατά κανένα token ή cookie.
@@ -192,6 +192,39 @@ async function exportRules() {
       warnings.push(`Τα ονόματα των πεδίων δεν διαβάστηκαν (${message(e)}). Οι συνθήκες θα δείχνουν τους κωδικούς των πεδίων.`);
     }
 
+    // Ονόματα για τις παραμέτρους ενεργειών που διαλέγονται από λίστα του myClaim (π.χ. χαρακτηριστικό 2203 -> όνομα).
+    // Η λίστα έχει το ίδιο όνομα με την παράμετρο. Μπαίνουν μόνο οι τιμές που χρησιμοποιούν τα rules.
+    // Αν αποτύχει μια λίστα, η εξαγωγή συνεχίζει: οι ενέργειες απλώς δείχνουν τους κωδικούς.
+    const listOptions: Record<string, Record<string, string>> = {};
+    const optionsUsed = new Map<string, Set<string>>();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    for (const r of rules as any[]) {
+      for (const a of [...(r?.passed ?? []), ...(r?.failed ?? [])]) {
+        const defs = a?.params?.definitions;
+        for (const d of Array.isArray(defs) ? defs : []) {
+          if (d?.paramType !== 'LIST_SOURCE_TYPE' || typeof d.key !== 'string') continue;
+          const v = a.params.values?.[d.key];
+          for (const x of Array.isArray(v) ? v : [v]) {
+            if (typeof x !== 'string' && typeof x !== 'number') continue;
+            (optionsUsed.get(d.key) ?? optionsUsed.set(d.key, new Set()).get(d.key)!).add(String(x));
+          }
+        }
+      }
+    }
+    for (const [key, used] of optionsUsed) {
+      box.textContent = 'Εξαγωγή ονομάτων παραμέτρων…';
+      try {
+        const options = (await call(`/myClaim/json/core/GetListSourceOptions?sourceName=${encodeURIComponent(key)}`, { networkType: 'DATHELLAS' }))?.data;
+        if (!Array.isArray(options)) throw new Error('άγνωστη απάντηση');
+        const found = options.filter((o) => used.has(String(o?.value)) && typeof o.label === 'string' && o.label);
+        if (!found.length) throw new Error('η λίστα δεν έχει τις τιμές των rules');
+        listOptions[key] = Object.fromEntries(found.map((o) => [String(o.value), o.label]));
+      } catch (e) {
+        warnings.push(`Δεν διαβάστηκαν τα ονόματα της παραμέτρου «${key}»: ${message(e)}`);
+      }
+      await new Promise((r) => setTimeout(r, 150));
+    }
+
     // Statuses: μόνο του ίδιου ιδιοκτήτη με τα rules / rulesets. Η λίστα του myClaim μπορεί να έχει και statuses
     // άλλων (ίδιο δίκτυο), που δεν μας αφορούν και συχνά δεν επιτρέπεται να διαβαστούν.
     // Rules και rulesets έχουν μόνο τον αριθμό κάθε status. Χωρίς τα ονόματα σταματάμε: αλλιώς μια μισή εξαγωγή
@@ -254,7 +287,7 @@ async function exportRules() {
 
     const file = {
       format: 'devportal-myclaim-rules', version: 4, customerNumber, exportedAt: new Date().toISOString(), warnings,
-      statuses, statusDetails, workflows, conditionFields, rules, rulesets,
+      statuses, statusDetails, workflows, conditionFields, listOptions, rules, rulesets,
     };
     const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 1)], { type: 'application/json' }));
     const a = document.createElement('a');

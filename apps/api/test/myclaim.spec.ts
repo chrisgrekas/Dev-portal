@@ -102,6 +102,32 @@ describe('myClaim: σειρά βημάτων workflow', () => {
 });
 
 describe('myClaim: ενέργειες με ονόματα', () => {
+  it('CustomTag και μέθοδος HTTP με τα ονόματα από τις λίστες του myClaim· χωρίς αυτά μένουν οι κωδικοί', () => {
+    const act = (automatedStrategy: string, values: object) => ({ automatedStrategy, params: { values } });
+    const parse = (listOptions: unknown) => parseMyclaimFile(Buffer.from(JSON.stringify({
+      format: 'devportal-myclaim-rules', version: 4, customerNumber: '1', rulesets: [], statuses: [], statusDetails: [], workflows: [], listOptions,
+      rules: [{ id: 1, name: 'Κύριο', failed: [], passed: [
+        act('CustomTagStrategy_CLAIM', { customTagsOfClaim: ['7', '8'], CustomerRole: ['INSURANCE', 'REPAIRER', 'OTHER'], add_remove_replace: ['1'], extra: 'x' }),
+        act('CallUrlStrategy', { url: 'https://api.example.com', http_methods: ['2'] }),
+      ] }],
+    }))).rules[0];
+
+    const r = parse({ customTagsOfClaim: { 7: 'Δοκιμή\tΑ', 8: 5 }, add_remove_replace: { 1: 'Αφαίρεση' }, http_methods: { 2: 'POST JSON' }, bad: 'x' });
+    expect(r.error).toBeNull();
+    expect(r.actions[0]).toMatchObject({ layout: 'text', typeName: 'CustomTagStrategy_CLAIM' });
+    expect(r.actions[0].content!.split('\n')).toEqual([
+      'Χαρακτηριστικά\tΔοκιμή Α, myClaim #8', 'Ρόλοι πελατών\tΑσφαλιστική εταιρεία, Συνεργείο, OTHER', 'Λειτουργία\tΑφαίρεση', 'extra\tx',
+    ]);
+    expect(r.actions[1].method).toBe('POST JSON');
+    expect(r.extra.actionOptions).toMatchObject({ [r.actions[0].id]: { customTagsOfClaim: ['7', '8'], add_remove_replace: ['1'] }, [r.actions[1].id]: { http_methods: ['2'] } });
+
+    const old = parse(undefined);
+    expect(old.actions[0].content).toContain('Χαρακτηριστικά\tmyClaim #7, myClaim #8');
+    expect(old.actions[0].content).toContain('Λειτουργία\tmyClaim #1');
+    expect(old.actions[1].method).toBe('myClaim #2');
+    expect(old.actions.map((a) => a.id)).toEqual(r.actions.map((a) => a.id)); // ίδια ενέργεια με ή χωρίς ονόματα
+  });
+
   it('«Change Workflow» δείχνει το όνομα του workflow και «Apply Rule» το όνομα του rule', () => {
     const act = (automatedStrategy: string, values: object) => ({ automatedStrategy, params: { values } });
     const file = {

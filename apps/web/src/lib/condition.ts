@@ -7,6 +7,12 @@ export type ConditionLine =
 
 const JOINS = new Set(['ΚΑΙ', 'Ή']);
 
+/** Παράμετροι ενέργειας από την εισαγωγή myClaim: «όνομα⇥τιμή» σε κάθε γραμμή. null = απλό κείμενο. */
+export function parseParams(content: string): { name: string; value: string }[] | null {
+  const rows = content.split('\n').map((l) => l.split('\t'));
+  return rows.every((r) => r.length === 2 && r[0].trim() && !r[0].startsWith(' ')) ? rows.map(([name, value]) => ({ name, value })) : null;
+}
+
 /** null = δεν είναι σε αυτή τη μορφή, άρα δείχνεται όπως είναι */
 export function parseCondition(condition: string): ConditionLine[] | null {
   if (!condition.includes('\t')) return null;
