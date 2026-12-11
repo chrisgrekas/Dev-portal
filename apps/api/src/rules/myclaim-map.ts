@@ -183,8 +183,46 @@ interface Names {
 
 const listOf = (v: unknown) => (Array.isArray(v) ? v : [v]).map(str).filter(Boolean);
 
-// Παράμετροι του CustomTag όπως τις γράφει το παράθυρο «Επεξεργασία παραμέτρων» του myClaim
-const TAG_LABELS: Record<string, string> = { customTagsOfClaim: 'Χαρακτηριστικά', CustomerRole: 'Ρόλοι πελατών', add_remove_replace: 'Λειτουργία' };
+// Ενέργειες που δείχνονται ως «παράμετρος – τιμή», με τη σειρά που θέλουμε. required: χωρίς αυτήν μένει το JSON.
+const FORMS: { strategy: RegExp; required: string; labels: Record<string, string> }[] = [
+  // όπως στο παράθυρο «Επεξεργασία παραμέτρων» του myClaim
+  { strategy: /^CustomTagStrategy/, required: 'customTagsOfClaim', labels: { customTagsOfClaim: 'Χαρακτηριστικά', CustomerRole: 'Ρόλοι πελατών', add_remove_replace: 'Λειτουργία' } },
+  { strategy: /^SendEmailStrategy$/, required: 'emailTemplateId', labels: { emailTemplateId: 'Πρότυπο email', to: 'Προς', cc: 'CC', bcc: 'BCC' } },
+  { strategy: /^ShowMessageStrategy$/, required: 'message', labels: { MessageMode: 'Εμφάνιση', MessageType: 'Τύπος', icon: 'Εικονίδιο', title: 'Τίτλος', message: 'Μήνυμα' } },
+];
+
+const roleName = (r: string) => (r === 'INSURANCE' ? 'Ασφαλιστική εταιρεία' : ROLES[r] ?? r);
+const MESSAGE_TYPES: Record<string, string> = { error: 'Σφάλμα', warning: 'Προειδοποίηση', info: 'Πληροφορία' };
+const RECIPIENTS: Record<string, string> = { COMPANY: 'εταιρεία', USERS: 'χρήστες' };
+
+/** Τιμή παραμέτρου όπως τη διαβάζει άνθρωπος. Ό,τι δεν ξέρουμε μένει όπως ήρθε, οι σκέτοι αριθμοί ως «myClaim #id». */
+function paramValue(key: string, v: string, options: Names['options']): string {
+  const named = options.get(key)?.get(v);
+  if (named) return named;
+  switch (key) {
+    case 'CustomerRole': return roleName(v);
+    case 'MessageType': return MESSAGE_TYPES[v] ?? v;
+    case 'add_remove_replace': return v === '0' ? 'Προσθήκη' : `myClaim #${v}`;
+    case 'customTagsOfClaim': case 'emailTemplateId': return `myClaim #${v}`;
+    case 'to': case 'cc': case 'bcc': {
+      // «EXPERT:COMPANY» -> «Πραγματογνώμονας (εταιρεία)»· οι διευθύνσεις μένουν όπως είναι
+      const m = /^([A-Z_]+):([A-Z_]+)$/.exec(v.trim());
+      return m ? `${roleName(m[1])} (${RECIPIENTS[m[2]] ?? m[2]})` : v.trim();
+    }
+    default: return v;
+  }
+}
+
+/** «παράμετρος⇥τιμή» ανά γραμμή· οι επόμενες γραμμές μιας τιμής ξεκινούν με ⇥. Τα κενά και τα «false» δεν γράφονται. */
+function paramsText(params: Json, labels: Record<string, string>, options: Names['options']): string {
+  return [...Object.keys(labels), ...Object.keys(params).filter((k) => !(k in labels))]
+    .filter((k) => !isEmpty(params[k]) && params[k] !== false)
+    .map((k) => {
+      const value = listOf(params[k]).map((v) => paramValue(k, v, options)).join(', ');
+      return `${labels[k] ?? k}\t${value.replace(/\r\n?/g, '\n').replace(/\t/g, '  ').replace(/\n/g, '\n\t')}`;
+    })
+    .join('\n');
+}
 
 function mapAction(raw: unknown, branch: RuleBranch, seen: Map<string, number>, names: Names): { action: RuleAction; options: Json; ref?: string } {
   const a = isObj(raw) ? raw : {};
@@ -225,16 +263,12 @@ function mapAction(raw: unknown, branch: RuleBranch, seen: Map<string, number>, 
       options: compact({ ...flags, ...rest }),
     };
   }
-  // χαρακτηριστικά φακέλου: «παράμετρος⇥τιμή» ανά γραμμή, με ονόματα· οι κωδικοί μένουν στις επιλογές της ενέργειας
-  if (strategy.startsWith('CustomTagStrategy') && !isEmpty(values.customTagsOfClaim)) {
+  // ενέργειες που το myClaim δείχνει ως φόρμα: παράμετροι με ονόματα· οι αρχικές τιμές μένουν στις επιλογές της ενέργειας
+  const form = FORMS.find((f) => f.strategy.test(strategy));
+  if (form && !isEmpty(values[form.required])) {
     const { identifier: _title, ...params } = values;
-    const nameOf = (key: string, v: string) =>
-      names.options.get(key)?.get(v) ??
-      (key === 'CustomerRole' ? (v === 'INSURANCE' ? 'Ασφαλιστική εταιρεία' : ROLES[v] ?? v) : key === 'add_remove_replace' && v === '0' ? 'Προσθήκη' : key in TAG_LABELS ? `myClaim #${v}` : v);
-    const line = (key: string) => `${TAG_LABELS[key] ?? key}\t${listOf(params[key]).map((v) => nameOf(key, v).replace(/\s+/g, ' ')).join(', ')}`;
-    const keys = [...Object.keys(TAG_LABELS), ...Object.keys(params).filter((k) => !(k in TAG_LABELS))].filter((k) => !isEmpty(params[k]));
     return {
-      action: { ...base, typeName, layout: 'text', content: keys.map(line).join('\n') },
+      action: { ...base, typeName, layout: 'text', content: paramsText(params, form.labels, names.options) },
       options: compact({ ...flags, ...params }),
     };
   }

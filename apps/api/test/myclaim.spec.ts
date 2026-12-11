@@ -116,7 +116,7 @@ describe('myClaim: ενέργειες με ονόματα', () => {
     expect(r.error).toBeNull();
     expect(r.actions[0]).toMatchObject({ layout: 'text', typeName: 'CustomTagStrategy_CLAIM' });
     expect(r.actions[0].content!.split('\n')).toEqual([
-      'Χαρακτηριστικά\tΔοκιμή Α, myClaim #8', 'Ρόλοι πελατών\tΑσφαλιστική εταιρεία, Συνεργείο, OTHER', 'Λειτουργία\tΑφαίρεση', 'extra\tx',
+      'Χαρακτηριστικά\tΔοκιμή  Α, myClaim #8', 'Ρόλοι πελατών\tΑσφαλιστική εταιρεία, Συνεργείο, OTHER', 'Λειτουργία\tΑφαίρεση', 'extra\tx',
     ]);
     expect(r.actions[1].method).toBe('POST JSON');
     expect(r.extra.actionOptions).toMatchObject({ [r.actions[0].id]: { customTagsOfClaim: ['7', '8'], add_remove_replace: ['1'] }, [r.actions[1].id]: { http_methods: ['2'] } });
@@ -126,6 +126,27 @@ describe('myClaim: ενέργειες με ονόματα', () => {
     expect(old.actions[0].content).toContain('Λειτουργία\tmyClaim #1');
     expect(old.actions[1].method).toBe('myClaim #2');
     expect(old.actions.map((a) => a.id)).toEqual(r.actions.map((a) => a.id)); // ίδια ενέργεια με ή χωρίς ονόματα
+  });
+
+  it('SendEmail και ShowMessage ως παράμετροι· μήνυμα με πολλές γραμμές δεν χάνει τίποτα', () => {
+    const act = (automatedStrategy: string, values: object) => ({ automatedStrategy, params: { values } });
+    const message = 'Πρώτη "γραμμή"\r\n\n\tτρίτη';
+    const [r] = parseMyclaimFile(Buffer.from(JSON.stringify({
+      format: 'devportal-myclaim-rules', version: 4, customerNumber: '1', rulesets: [], statuses: [], statusDetails: [], workflows: [],
+      listOptions: { emailTemplateId: { 5: 'Ενημέρωση' } },
+      rules: [{ id: 1, name: 'Κύριο', failed: [], passed: [
+        act('SendEmailStrategy', { emailTemplateId: [5], to: ['EXPERT:COMPANY', ' a@example.com', 'INSURANCE:USERS', 'OTHER:THING'], cc: {}, bcc: ['b@example.com'] }),
+        act('SendEmailStrategy', { emailTemplateId: [6], to: ['a@example.com'] }),
+        act('ShowMessageStrategy', { message, title: 'Προσοχή', MessageMode: ['POPUP'], MessageType: ['error'], owner: false }),
+        act('ShowMessageStrategy', { title: 'χωρίς μήνυμα' }),
+      ] }],
+    }))).rules;
+    expect(r.error).toBeNull();
+    expect(r.actions.map((a) => [a.typeName, a.layout])).toEqual([['SendEmail', 'text'], ['SendEmail', 'text'], ['ShowMessage', 'text'], ['ShowMessage', 'code']]);
+    expect(r.actions[0].content).toBe('Πρότυπο email\tΕνημέρωση\nΠρος\tΠραγματογνώμονας (εταιρεία), a@example.com, Ασφαλιστική εταιρεία (χρήστες), OTHER (THING)\nBCC\tb@example.com');
+    expect(r.actions[1].content).toBe('Πρότυπο email\tmyClaim #6\nΠρος\ta@example.com');
+    expect(r.actions[2].content).toBe('Εμφάνιση\tPOPUP\nΤύπος\tΣφάλμα\nΤίτλος\tΠροσοχή\nΜήνυμα\tΠρώτη "γραμμή"\n\t\n\t  τρίτη');
+    expect(r.extra.actionOptions).toMatchObject({ [r.actions[0].id]: { emailTemplateId: [5] }, [r.actions[2].id]: { message } });
   });
 
   it('«Change Workflow» δείχνει το όνομα του workflow και «Apply Rule» το όνομα του rule', () => {

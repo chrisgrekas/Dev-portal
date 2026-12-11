@@ -1,7 +1,7 @@
 // Ο σελιδοδείκτης «Εξαγωγή από myClaim»: τρέχει μέσα στη σελίδα του myClaim, με τη συνεδρία που έχει ήδη ανοίξει ο χρήστης.
 
 /**
- * Μόνο διαβάζει (ListRules, GetRule, ListRuleSets, GetRuleSet, ListCustomStatuses, GetStatus, ConditionFields, GetListSourceOptions) και κατεβάζει ένα αρχείο·
+ * Μόνο διαβάζει (ListRules, GetRule, ListRuleSets, GetRuleSet, ListCustomStatuses, GetStatus, ConditionFields, GetListSourceOptions, EMAIL_TEMPLATE) και κατεβάζει ένα αρχείο·
  * δεν στέλνει τίποτα πουθενά.
  * Οι κλήσεις γίνονται με το jQuery της ίδιας της σελίδας: ό,τι headers βάζει εκείνη, μπαίνουν μόνα τους,
  * οπότε ο κώδικας δεν διαβάζει και δεν κρατά κανένα token ή cookie.
@@ -192,17 +192,20 @@ async function exportRules() {
       warnings.push(`Τα ονόματα των πεδίων δεν διαβάστηκαν (${message(e)}). Οι συνθήκες θα δείχνουν τους κωδικούς των πεδίων.`);
     }
 
-    // Ονόματα για τις παραμέτρους ενεργειών που διαλέγονται από λίστα του myClaim (π.χ. χαρακτηριστικό 2203 -> όνομα).
-    // Η λίστα έχει το ίδιο όνομα με την παράμετρο. Μπαίνουν μόνο οι τιμές που χρησιμοποιούν τα rules.
+    // Ονόματα για τις παραμέτρους ενεργειών που διαλέγονται από λίστα του myClaim (π.χ. χαρακτηριστικό 2203 -> όνομα)
+    // και για τα πρότυπα email. Η λίστα έχει το ίδιο όνομα με την παράμετρο· τα πρότυπα email έχουν δική τους κλήση. Μπαίνουν μόνο οι τιμές που χρησιμοποιούν τα rules.
     // Αν αποτύχει μια λίστα, η εξαγωγή συνεχίζει: οι ενέργειες απλώς δείχνουν τους κωδικούς.
     const listOptions: Record<string, Record<string, string>> = {};
     const optionsUsed = new Map<string, Set<string>>();
+    const emailKeys = new Set<string>();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     for (const r of rules as any[]) {
       for (const a of [...(r?.passed ?? []), ...(r?.failed ?? [])]) {
         const defs = a?.params?.definitions;
         for (const d of Array.isArray(defs) ? defs : []) {
-          if (d?.paramType !== 'LIST_SOURCE_TYPE' || typeof d.key !== 'string') continue;
+          const email = d?.paramType === 'LIST_CONFIG_RESOURCE' && d.configResourceType === 'EMAIL_TEMPLATE';
+          if ((d?.paramType !== 'LIST_SOURCE_TYPE' && !email) || typeof d.key !== 'string') continue;
+          if (email) emailKeys.add(d.key);
           const v = a.params.values?.[d.key];
           for (const x of Array.isArray(v) ? v : [v]) {
             if (typeof x !== 'string' && typeof x !== 'number') continue;
@@ -214,8 +217,12 @@ async function exportRules() {
     for (const [key, used] of optionsUsed) {
       box.textContent = 'Εξαγωγή ονομάτων παραμέτρων…';
       try {
-        const options = (await call(`/myClaim/json/core/GetListSourceOptions?sourceName=${encodeURIComponent(key)}`, { networkType: 'DATHELLAS' }))?.data;
-        if (!Array.isArray(options)) throw new Error('άγνωστη απάντηση');
+        const answer = emailKeys.has(key)
+          ? await call('/myClaim/restApi/v1/configResources/EMAIL_TEMPLATE?networkTypes=DATHELLAS')
+          : await call(`/myClaim/json/core/GetListSourceOptions?sourceName=${encodeURIComponent(key)}`, { networkType: 'DATHELLAS' });
+        const rows = Array.isArray(answer) ? answer : answer?.data; // το restApi δίνει κατευθείαν τη λίστα
+        if (!Array.isArray(rows)) throw new Error('άγνωστη απάντηση');
+        const options = emailKeys.has(key) ? rows.map((o) => ({ value: o?.id, label: o?.name })) : rows;
         const found = options.filter((o) => used.has(String(o?.value)) && typeof o.label === 'string' && o.label);
         if (!found.length) throw new Error('η λίστα δεν έχει τις τιμές των rules');
         listOptions[key] = Object.fromEntries(found.map((o) => [String(o.value), o.label]));

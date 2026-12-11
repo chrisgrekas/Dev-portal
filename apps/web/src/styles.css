@@ -3550,6 +3550,7 @@ button.flow-transition:hover {
   margin: 0;
   min-width: 0;
   font-weight: 500;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .action-list {
