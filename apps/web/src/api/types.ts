@@ -54,6 +54,7 @@ export interface RuleListItem {
   source: Source;
   updatedAt: string;
   currentVersion: number | null;
+  environmentIds: number[];
   /** αρχειοθετημένο («διαγραμμένο») */
   archivedAt: string | null;
 }
@@ -150,6 +151,8 @@ export interface Ruleset {
   automatic: boolean;
   /** «Apply the set of rules only if the order has a valid status» */
   applyOnlyOnValidStatus: boolean;
+  /** null = δεν έχει οριστεί: φαίνεται σε κάθε περιβάλλον */
+  environmentId: number | null;
   myclaimId: string | null;
   /** αρχειοθετημένο («διαγραμμένο»): κρύβεται παντού, επανέρχεται */
   archivedAt: string | null;
@@ -324,6 +327,8 @@ export interface MyclaimImportWorkflow extends MyclaimImportItem {
 /** Προεπισκόπηση εισαγωγής rules, workflows και rulesets από myClaim (POST /rules/myclaim-import/preview) */
 export interface MyclaimImportPlan {
   token: string;
+  /** από ποιο myClaim είναι το αρχείο: prod = www.dat.de, test = gold.dat.de */
+  environment: 'prod' | 'test';
   exportedAt: string | null;
   /** όσα δεν μπόρεσε να διαβάσει ο σελιδοδείκτης */
   warnings: string[];
@@ -355,12 +360,13 @@ export interface CustomerOverview extends Customer, CustomerDescription {
   /** αλφαβητικά */
   products: Product[];
   workflows: Pick<Workflow, 'id' | 'name' | 'description' | 'trigger' | 'environmentId' | 'updatedAt'>[];
-  rules: (RuleListItem & { environmentIds: number[] })[];
+  rules: RuleListItem[];
   rulesets: {
     id: number;
     name: string;
     description: string | null;
     trigger: string | null;
+    environmentId: number | null;
     updatedAt: string;
     /** true όταν ο πελάτης έχει το ruleset απευθείας (όχι μόνο μέσω workflow) */
     direct: boolean;
@@ -370,6 +376,8 @@ export interface CustomerOverview extends Customer, CustomerDescription {
 
 export interface CustomerHistoryEntry extends ChangeLogEntry {
   entityName: string | null;
+  /** κενό = δεν ανήκει σε περιβάλλον (π.χ. αλλαγή στον πελάτη) */
+  environmentIds: number[];
 }
 
 // ---------- Wiki ----------

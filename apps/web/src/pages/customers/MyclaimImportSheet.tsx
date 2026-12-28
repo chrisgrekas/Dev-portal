@@ -232,7 +232,7 @@ export function MyclaimImportSheet({ customer, onClose }: { customer: CustomerRe
               Εξαγωγή από myClaim
             </a>
           </li>
-          <li>Στο myClaim, με τον λογαριασμό του σωστού πελάτη, άνοιξε τη λίστα Rules και πάτησε τον σελιδοδείκτη.</li>
+          <li>Στο myClaim (παραγωγή ή gold), με τον λογαριασμό του σωστού πελάτη, άνοιξε τη λίστα Rules και πάτησε τον σελιδοδείκτη.</li>
           <li>
             Δώσε τον αριθμό <span className="mono">{customer.customerNumber}</span> και διάλεξε εδώ το αρχείο που θα κατέβει.
           </li>
@@ -240,6 +240,7 @@ export function MyclaimImportSheet({ customer, onClose }: { customer: CustomerRe
       )}
       {!plan && (
         <p className="sheet-note">
+          Το αρχείο γράφει από ποιο myClaim ήρθε: το gold.dat.de πάει στο περιβάλλον test και το www.dat.de στο prod, χωριστά.{' '}
           Το αρχείο περιέχει τα rules όπως είναι στο myClaim, μαζί με τυχόν κωδικούς και κλειδιά. Σβήσ' το από τις Λήψεις μετά την εισαγωγή.
         </p>
       )}
@@ -258,6 +259,11 @@ export function MyclaimImportSheet({ customer, onClose }: { customer: CustomerRe
 
       {plan && (
         <>
+          <p className={`sheet-note${plan.environment === 'test' ? ' sheet-note-warn' : ''}`}>
+            {plan.environment === 'test'
+              ? 'Περιβάλλον: test (gold.dat.de). Ό,τι έχει έρθει από την παραγωγή δεν αλλάζει.'
+              : 'Περιβάλλον: prod (www.dat.de). Ό,τι έχει έρθει από το δοκιμαστικό δεν αλλάζει.'}
+          </p>
           {plan.exportedAt && !Number.isNaN(Date.parse(plan.exportedAt)) && <p className="sheet-note">Εξαγωγή: {formatDateTime(plan.exportedAt)}</p>}
           {plan.warnings.length > 0 && (
             <div className="form-error" role="alert">

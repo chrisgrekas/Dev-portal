@@ -81,6 +81,13 @@ export const environments = pgTable('environments', {
   name: text('name').notNull().unique(),
 });
 
+// Από ποιο myClaim ήρθε μια εγγραφή: prod = www.dat.de, test = gold.dat.de. Το ίδιο myClaim ID μπορεί να υπάρχει
+// και στα δύο για άλλο πράγμα, άρα η ταυτότητα είναι πάντα (myclaim_env, myclaim_id). Δεν αλλάζει από τις φόρμες.
+// Οι ίδιες τιμές είναι και τα ονόματα στον πίνακα environments (τα εγγυάται το migration 0029).
+export const MYCLAIM_ENVS = ['prod', 'test'] as const;
+export type MyclaimEnv = (typeof MYCLAIM_ENVS)[number];
+const myclaimEnv = () => text('myclaim_env', { enum: MYCLAIM_ENVS }).notNull().default('prod');
+
 // ---------- Αιτήματα πελάτη ----------
 // Πού βρίσκεται το αίτημα. Η σειρά εδώ είναι και η σειρά στο UI.
 export const REQUEST_STATUSES = ['todo', 'in_progress', 'on_hold', 'done'] as const;
@@ -115,6 +122,7 @@ export const workflows = pgTable('workflows', {
   // το unique σημαινει οτι ενα αιτημα εχει το πολυ ενα workflow
   // το workflow του myClaim από το οποίο ήρθε (όχι unique: το ίδιο, π.χ. «Προεπιλογή», το έχουν πολλοί πελάτες)
   myclaimId: text('myclaim_id'),
+  myclaimEnv: myclaimEnv(),
   requestId: integer('request_id').unique().references(() => customerRequests.id, { onDelete: 'cascade' }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -188,13 +196,16 @@ export const rulesets = pgTable('rulesets', {
   automatic: boolean('automatic').notNull().default(false),
   // «Apply the set of rules only if the order has a valid status» — φρουρός εκτέλεσης
   applyOnlyOnValidStatus: boolean('apply_only_on_valid_status').notNull().default(false),
-  myclaimId: text('myclaim_id').unique(), // ταίριασμα στην εισαγωγή από myClaim
+  // null = δεν έχει οριστεί (φαίνεται σε κάθε περιβάλλον)
+  environmentId: integer('environment_id').references(() => environments.id),
+  myclaimId: text('myclaim_id'), // ταίριασμα στην εισαγωγή από myClaim, μαζί με το myclaimEnv
+  myclaimEnv: myclaimEnv(),
   extra: jsonb('extra'), // extra.myclaim: ό,τι δεν έχει δικό του πεδίο (π.χ. ids των statuses)
   // αρχειοθετημένο = «σβησμένο»: κρύβεται παντού, αλλά μένει με τις συνδέσεις του και επανέρχεται
   archivedAt: timestamp('archived_at', { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-});
+}, (t) => [uniqueIndex('rulesets_myclaim_unique').on(t.myclaimEnv, t.myclaimId)]);
 
 // Πελάτες που έχουν το ruleset απευθείας (όταν δεν τρέχει σε βήμα workflow, π.χ. σε event)
 export const rulesetCustomers = pgTable('ruleset_customers', {
@@ -213,14 +224,15 @@ export const rules = pgTable('rules', {
   id: serial('id').primaryKey(),
   name: text('name').notNull(),
   description: text('description'),
-  myclaimId: text('myclaim_id').unique(), // για μελλοντικό sync με myClaim
+  myclaimId: text('myclaim_id'), // ταίριασμα στην εισαγωγή από myClaim, μαζί με το myclaimEnv
+  myclaimEnv: myclaimEnv(),
   source: sourceEnum('source').notNull().default('manual'),
   extra: jsonb('extra'),
   // αρχειοθετημένο = «σβησμένο»: οι εκδόσεις δεν σβήνονται ποτέ, οπότε το rule κρύβεται και επανέρχεται
   archivedAt: timestamp('archived_at', { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-});
+}, (t) => [uniqueIndex('rules_myclaim_unique').on(t.myclaimEnv, t.myclaimId)]);
 
 export const ruleCustomers = pgTable('rule_customers', {
   ruleId: integer('rule_id').notNull().references(() => rules.id, { onDelete: 'cascade' }),
@@ -396,6 +408,18 @@ export const apiKeys = pgTable('api_keys', {
   createdAt: createdAt(),
   lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
 });
+
+// ---------- Μεταφράσεις του portal ----------
+// Όσες γράφουν οι χρήστες με δεξί κλικ· υπερισχύουν όσων έχει ο κώδικας του web (apps/web/src/lib/i18n-*.ts).
+export const TRANSLATION_LANGS = ['en', 'it', 'de', 'fr', 'es'] as const;
+export const translations = pgTable('translations', {
+  id: serial('id').primaryKey(),
+  lang: text('lang', { enum: TRANSLATION_LANGS }).notNull(),
+  key: text('key').notNull(), // το ελληνικό κείμενο, π.χ. «{n} βήματα»
+  text: text('text').notNull(),
+  author: text('author').notNull(),
+  updatedAt: updatedAt(),
+}, (t) => [uniqueIndex('translations_unique').on(t.lang, t.key)]);
 
 // τα relations δεν φτιαχνουν τιποτα στην βαση! ειναι μονο για να καταλαβαινει το drizzle τα with: {...}
 // τα πραγματικα foreign keys ειναι τα references() πιο πανω

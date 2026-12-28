@@ -52,13 +52,15 @@ const md = new Marked({
 /** Markdown → ασφαλές HTML (sanitized), με αντιγραφή σε code blocks. */
 export function Markdown({ source }: { source: string }) {
   const [lang] = useLang();
+  // τις μεταφράσεις τις γράφουν και χρήστες: μπαίνουν μετά το sanitize, άρα μόνο με escape
+  const copyLabel = escapeHtml(tr('Αντιγραφή', lang));
   const html = useMemo(
     () =>
       DOMPurify.sanitize(md.parse(source, { async: false }) as string, PURIFY).replaceAll(
         '<button type="button" class="code-copy">Αντιγραφή</button>',
-        `<button type="button" class="code-copy">${tr('Αντιγραφή', lang)}</button>`,
+        () => `<button type="button" class="code-copy">${copyLabel}</button>`,
       ),
-    [source, lang],
+    [source, copyLabel],
   );
 
   const onClick = (e: MouseEvent<HTMLDivElement>) => {

@@ -11,7 +11,7 @@ async function main() {
   await db.execute(sql`TRUNCATE rule_versions, ruleset_rules, ruleset_steps, rule_customers,
     rule_environments, snippet_customers, snippet_environments, workflow_customers,
     workflow_transitions, change_log, api_keys, users, snippets, rules, rulesets,
-    workflow_steps, workflows, customers, environments, wiki_article_fields, wiki_article_rules, wiki_articles, wiki_fields, action_types, customer_products, products RESTART IDENTITY CASCADE`);
+    workflow_steps, workflows, customers, environments, wiki_article_fields, wiki_article_rules, wiki_articles, wiki_fields, action_types, customer_products, products, translations RESTART IDENTITY CASCADE`);
 
   await db.insert(s.actionTypes).values(s.DEFAULT_ACTION_TYPES);
   // ιδια με το migration 0016 (στην παραγωγη τα βαζει εκεινο)

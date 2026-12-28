@@ -1,8 +1,9 @@
 // Τα rulesets της εισαγωγής από myClaim: σύγκριση με τη βάση και εγγραφή (μέσα στο transaction του MyclaimImportService).
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { DB } from '../db/client';
+import type { MyclaimEnv } from '../db/schema';
 import { customers, rulesetCustomers, rulesetRules, rulesets, rulesetSteps, rules } from '../db/schema';
-import type { VirtualStep, WorkflowPlanItem } from './myclaim-workflows';
+import type { ImportTarget, VirtualStep, WorkflowPlanItem } from './myclaim-workflows';
 import { nameKey } from '../workflows/workflow-markdown';
 import type { MappedRuleset, MyclaimStatus } from './myclaim-map';
 import { stable } from './rules.service';
@@ -73,9 +74,9 @@ export function stepLinks(rs: MappedRuleset, before: MyclaimStatus[], steps: Vir
  * importable: νέα rules του ίδιου αρχείου που μπορούν να περάσουν (myClaim id -> όνομα).
  * steps: τα βήματα του πελάτη όπως θα είναι μετά την εισαγωγή των workflows.
  */
-export async function planRulesets(db: Pick<DB, 'select'>, list: MappedRuleset[], customerId: number, importable: Map<string, string>, steps: VirtualStep[]) {
+export async function planRulesets(db: Pick<DB, 'select'>, list: MappedRuleset[], customerId: number, importable: Map<string, string>, steps: VirtualStep[], env: MyclaimEnv) {
   if (!list.length) return [];
-  const found = await db.select().from(rulesets).where(inArray(rulesets.myclaimId, list.map((r) => r.myclaimId)));
+  const found = await db.select().from(rulesets).where(and(eq(rulesets.myclaimEnv, env), inArray(rulesets.myclaimId, list.map((r) => r.myclaimId))));
   const foundIds = found.map((r) => r.id);
   const current = foundIds.length
     ? await db.select({ rulesetId: rulesetRules.rulesetId, myclaimId: rules.myclaimId, name: rules.name }).from(rulesetRules)
@@ -88,9 +89,10 @@ export async function planRulesets(db: Pick<DB, 'select'>, list: MappedRuleset[]
     : [];
   const wanted = [...new Set(list.flatMap((r) => r.ruleIds))];
   const known = new Set(wanted.length
-    ? (await db.select({ id: rules.myclaimId }).from(rules).where(inArray(rules.myclaimId, wanted))).map((r) => r.id!)
+    ? (await db.select({ id: rules.myclaimId }).from(rules).where(and(eq(rules.myclaimEnv, env), inArray(rules.myclaimId, wanted)))).map((r) => r.id!)
     : []);
-  const manual = await db.select({ id: rulesets.id, name: rulesets.name }).from(rulesets)
+  // μόνο στο prod: myClaim ID γραμμένο στη φόρμα είναι πάντα του prod
+  const manual = env !== 'prod' ? [] : await db.select({ id: rulesets.id, name: rulesets.name }).from(rulesets)
     .innerJoin(rulesetCustomers, and(eq(rulesetCustomers.rulesetId, rulesets.id), eq(rulesetCustomers.customerId, customerId)))
     .where(isNull(rulesets.myclaimId)).orderBy(rulesets.id);
 
@@ -166,7 +168,7 @@ export async function planRulesets(db: Pick<DB, 'select'>, list: MappedRuleset[]
 
 /** Γράφει ένα ruleset. Τα rules του υπάρχουν ήδη. Η περιγραφή δεν αλλάζει. */
 /** steps: τα βήματα του πελάτη στη βάση, αφού γράφτηκαν τα workflows. */
-export async function applyRuleset(tx: Pick<DB, 'select' | 'insert' | 'update' | 'delete'>, i: RulesetPlanItem, customerId: number, steps: VirtualStep[]) {
+export async function applyRuleset(tx: Pick<DB, 'select' | 'insert' | 'update' | 'delete'>, i: RulesetPlanItem, customerId: number, steps: VirtualStep[], target: ImportTarget) {
   const { ruleset: rs } = i;
   const values = { name: rs.name, ...rs.settings, trigger: i.trigger, extra: i.extra };
   let id: number;
@@ -174,7 +176,7 @@ export async function applyRuleset(tx: Pick<DB, 'select' | 'insert' | 'update' |
     id = i.existing.id;
     await tx.update(rulesets).set({ ...values, archivedAt: null, updatedAt: new Date() }).where(eq(rulesets.id, id));
   } else {
-    [{ id }] = await tx.insert(rulesets).values({ ...values, myclaimId: rs.myclaimId }).returning({ id: rulesets.id });
+    [{ id }] = await tx.insert(rulesets).values({ ...values, myclaimId: rs.myclaimId, myclaimEnv: target.env, environmentId: target.environmentId }).returning({ id: rulesets.id });
   }
   if (i.newLink) await tx.insert(rulesetCustomers).values({ rulesetId: id, customerId });
   const linked = new Set((await tx.select({ stepId: rulesetSteps.stepId }).from(rulesetSteps).where(eq(rulesetSteps.rulesetId, id))).map((l) => l.stepId));
@@ -184,7 +186,7 @@ export async function applyRuleset(tx: Pick<DB, 'select' | 'insert' | 'update' |
   if (i.newRules) {
     await tx.delete(rulesetRules).where(eq(rulesetRules.rulesetId, id));
     if (rs.ruleIds.length) {
-      const rows = await tx.select({ id: rules.id, myclaimId: rules.myclaimId }).from(rules).where(inArray(rules.myclaimId, rs.ruleIds));
+      const rows = await tx.select({ id: rules.id, myclaimId: rules.myclaimId }).from(rules).where(and(eq(rules.myclaimEnv, target.env), inArray(rules.myclaimId, rs.ruleIds)));
       const byId = new Map(rows.map((r) => [r.myclaimId, r.id]));
       await tx.insert(rulesetRules).values(rs.ruleIds.map((m, order) => ({ rulesetId: id, ruleId: byId.get(m)!, order })));
     }

@@ -28,7 +28,9 @@ const text = (description: string) => (target: object, key: string) => {
   MaxLength(MAX.short)(target, key);
 };
 class RulesetSettingsDto {
-  @text('ID του ruleset μέσα στο myClaim (μοναδικό)') myclaimId?: string;
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Περιβάλλον (null = δεν έχει οριστεί, φαίνεται παντού)' })
+  @IsOptional() @IsInt() environmentId?: number | null;
+  @text('ID του ruleset μέσα στο myClaim (μοναδικό ανά περιβάλλον)') myclaimId?: string;
   @text('Network, π.χ. «DAT Hellas»') network?: string;
   @text('Trigger, π.χ. «triggered by an event»') triggerType?: string;
   @text('Moment, π.χ. «before the action»') moment?: string;
@@ -46,6 +48,7 @@ class RulesetSettingsDto {
 /** Τα settings όπως μπαίνουν στη βάση: μόνο όσα στάλθηκαν, κενά κείμενα → null. */
 const settingsValues = (d: RulesetSettingsDto) => {
   const v = {
+    environmentId: d.environmentId,
     myclaimId: blankToNull(d.myclaimId), network: blankToNull(d.network), triggerType: blankToNull(d.triggerType), moment: blankToNull(d.moment),
     validFor: blankToNull(d.validFor), library: blankToNull(d.library), workflows: blankToNull(d.workflows),
     triggeringRoles: blankToNull(d.triggeringRoles),
@@ -176,7 +179,7 @@ export class RulesetsService {
     const reason = `Αντιγραφή από «${src.name}» (#${src.id})`;
     const newId = await this.db.transaction(async (tx) => {
       const [rs] = await tx.insert(rulesets).values({
-        name: name.trim(), description: src.description, trigger: src.trigger,
+        name: name.trim(), description: src.description, trigger: src.trigger, environmentId: src.environmentId,
         network: src.network, triggerType: src.triggerType, moment: src.moment, validFor: src.validFor, library: src.library,
         workflows: src.workflows, triggeringRoles: src.triggeringRoles,
         clearTrafficLight: src.clearTrafficLight, relevantForInvoicing: src.relevantForInvoicing, automatic: src.automatic,

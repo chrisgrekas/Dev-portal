@@ -1,7 +1,7 @@
 import type { TextKey } from './i18n-en';
 
-/** Γερμανικά. Ίδια κλειδιά με το i18n-en.ts· αν λείπει κάποιο, το build αποτυγχάνει. */
-export const DE: Record<TextKey, string> = {
+/** Γερμανικά. Ίδια κλειδιά με το i18n-en.ts· αν λείπει κάποιο, δείχνεται στα ελληνικά και το γράφει το build. */
+export const DE: Partial<Record<TextKey, string>> = {
   // γενικά
   Αποθήκευση: 'Speichern',
   Ακύρωση: 'Abbrechen',

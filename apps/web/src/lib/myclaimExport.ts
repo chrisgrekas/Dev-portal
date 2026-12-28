@@ -13,7 +13,8 @@
 async function exportRules() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const w = window as any;
-  if (location.hostname !== 'www.dat.de' || !location.pathname.startsWith('/myClaim/')) {
+  // www.dat.de = παραγωγή, gold.dat.de = δοκιμαστικό: το portal τα κρατά χωριστά, με βάση το host του αρχείου
+  if (!['www.dat.de', 'gold.dat.de'].includes(location.hostname) || !location.pathname.startsWith('/myClaim/')) {
     alert('Άνοιξε πρώτα τη λίστα με τα rules στο myClaim και ξαναπάτησε τον σελιδοδείκτη.');
     return;
   }
@@ -293,13 +294,13 @@ async function exportRules() {
     }
 
     const file = {
-      format: 'devportal-myclaim-rules', version: 4, customerNumber, exportedAt: new Date().toISOString(), warnings,
+      format: 'devportal-myclaim-rules', version: 5, host: location.hostname, customerNumber, exportedAt: new Date().toISOString(), warnings,
       statuses, statusDetails, workflows, conditionFields, listOptions, rules, rulesets,
     };
     const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 1)], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `myclaim-${customerNumber}.json`;
+    a.download = `myclaim-${customerNumber}${location.hostname === 'gold.dat.de' ? '-test' : ''}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     alert(`Κατέβηκαν ${rules.length} rules, ${rulesets.length} rulesets και ${statuses.length} statuses.${warnings.length ? `\n\nΠροσοχή:\n${warnings.join('\n')}` : ''}`);

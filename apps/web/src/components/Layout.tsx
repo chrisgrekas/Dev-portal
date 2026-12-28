@@ -6,7 +6,9 @@ import { MOD_KEY } from '../lib/customer';
 import { Spotlight } from './Spotlight';
 import { useThemePref } from '../lib/theme';
 import { LANGS, tr, useLang } from '../lib/i18n';
+import { setTranslateMode, useTranslateMode } from '../lib/translateMode';
 import { Flag } from './Flag';
+import { TranslateTool } from './TranslateTool';
 import { Icon, Segmented } from './ui';
 
 // Δύο κύρια σημεία: Πελάτες (αρχική) και Wiki. Το «Όλα» είναι διακριτικό, για ό,τι δεν έχει πελάτη.
@@ -34,7 +36,8 @@ export function Logo({ size = 22 }: { size?: number }) {
 }
 
 function AccountMenu() {
-  const { user, logout } = useAuth();
+  const { user, logout, canEdit } = useAuth();
+  const translateMode = useTranslateMode();
   const [theme, setTheme] = useThemePref();
   const [lang, setLang] = useLang();
   const [open, setOpen] = useState(false);
@@ -103,6 +106,21 @@ function AccountMenu() {
                 </button>
               ))}
             </div>
+            {canEdit && lang !== 'el' && (
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={translateMode}
+                className="lang-option translate-toggle"
+                onClick={() => {
+                  setTranslateMode(!translateMode);
+                  setOpen(false);
+                }}
+              >
+                <Icon name={translateMode ? 'check' : 'edit'} size={14} />
+                {tr('Διόρθωση μεταφράσεων', lang)}
+              </button>
+            )}
           </div>
           <Link to="/settings" role="menuitem" className="menu-item">
             {tr('Ρυθμίσεις', lang)}
@@ -182,6 +200,7 @@ export function Layout() {
       <main className="main">
         <Outlet />
       </main>
+      <TranslateTool />
       {spotlight && <Spotlight onClose={() => setSpotlight(false)} />}
     </>
   );

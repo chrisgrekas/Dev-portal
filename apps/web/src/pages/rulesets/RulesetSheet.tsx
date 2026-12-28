@@ -8,6 +8,7 @@ import { Chip, CustomersField, SearchPicker } from '../../components/Pickers';
 import { Sheet } from '../../components/Sheet';
 import { Field, Icon, IconButton } from '../../components/ui';
 import { T } from '../../lib/i18n';
+import { useEnvironments } from '../../lib/hooks';
 
 type RuleRef = Pick<RulesetRuleRef, 'id' | 'name'>;
 
@@ -69,6 +70,9 @@ function OrderedRulesField({
   onChange: (v: RuleRef[]) => void;
   customerIds: number[];
 }) {
+  // το ίδιο όνομα υπάρχει συχνά και στο test και στο prod: το περιβάλλον δείχνει ποιο είναι ποιο
+  const envs = useEnvironments();
+  const envNames = (ids: number[]) => ids.map((id) => envs.data?.find((e) => e.id === id)?.name).filter(Boolean).join(', ');
   const move = (i: number, d: -1 | 1) => {
     const next = [...value];
     [next[i], next[i + d]] = [next[i + d], next[i]];
@@ -94,7 +98,7 @@ function OrderedRulesField({
         queryKey={`rules:${customerIds.join(',')}`}
         fetch={fetchRules(customerIds)}
         getLabel={(r) => r.name}
-        getSub={(r) => r.description}
+        getSub={(r) => [envNames(r.environmentIds), r.description].filter(Boolean).join(' · ')}
         excludeIds={value.map((r) => r.id)}
         onPick={(r) => onChange([...value, { id: r.id, name: r.name }])}
         placeholder={customerIds.length ? 'Προσθήκη rule του πελάτη…' : 'Προσθήκη rule…'}
@@ -297,6 +301,8 @@ export function RulesetSheet({
   const [customers, setCustomers] = useState<CustomerRef[]>(ruleset?.customers ?? initialCustomers);
   const [rules, setRules] = useState<RuleRef[]>(ruleset?.rules ?? []);
   const [steps, setSteps] = useState<RulesetStepRef[]>(ruleset?.steps ?? initialSteps);
+  const envs = useEnvironments();
+  const [environmentId, setEnvironmentId] = useState<number | null>(ruleset?.environmentId ?? null);
   const [reason, setReason] = useState('');
   const [myclaimId, setMyclaimId] = useState(ruleset?.myclaimId ?? '');
   // ---- myClaim «Set of rules» (ελεύθερο κείμενο· στο νέο ruleset οι συνήθεις τιμές του myClaim) ----
@@ -325,6 +331,7 @@ export function RulesetSheet({
         customerIds: customers.map((c) => c.id),
         ruleIds: rules.map((r) => r.id),
         stepIds: steps.map((s) => s.id),
+        environmentId,
         myclaimId,
         network,
         triggerType,
@@ -390,6 +397,16 @@ export function RulesetSheet({
         </Field>
         <Field label="myClaim ID" htmlFor="rs-myclaim">
           <input id="rs-myclaim" className="input mono" placeholder="Προαιρετικό" value={myclaimId} onChange={(e) => setMyclaimId(e.target.value)} />
+        </Field>
+        <Field label="Περιβάλλον" htmlFor="rs-env">
+          <select id="rs-env" className="select" value={environmentId ?? ''} onChange={(e) => setEnvironmentId(e.target.value ? Number(e.target.value) : null)}>
+            <option value="">—</option>
+            {envs.data?.map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.name}
+              </option>
+            ))}
+          </select>
         </Field>
       </div>
 

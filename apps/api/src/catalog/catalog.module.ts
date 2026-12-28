@@ -180,7 +180,9 @@ export class CustomersController {
 
     // Rulesets: όσα τρέχουν σε βήματα των workflows του πελάτη + όσα ανήκουν απευθείας στον πελάτη
     // (π.χ. τρέχουν σε event όπως «Εκχώρηση συνεργάτη» και όχι σε αλλαγή κατάστασης).
-    const rsColumns = { id: rulesets.id, name: rulesets.name, description: rulesets.description, trigger: rulesets.trigger, updatedAt: rulesets.updatedAt };
+    const rsColumns = { id: rulesets.id, name: rulesets.name, description: rulesets.description, trigger: rulesets.trigger, environmentId: rulesets.environmentId, updatedAt: rulesets.updatedAt };
+    // ruleset χωρίς περιβάλλον φαίνεται σε όλα
+    const rsEnv = environmentId ? or(isNull(rulesets.environmentId), eq(rulesets.environmentId, environmentId)) : undefined;
     const wfIds = wfs.map((w) => w.id);
     // αν ο πελατης δεν εχει workflows δεν κανουμε καν το query, δεν θα εβρισκε τιποτα ετσι κι αλιως
     const rsRows = wfIds.length
@@ -193,16 +195,16 @@ export class CustomersController {
         .innerJoin(rulesets, and(eq(rulesets.id, rulesetSteps.rulesetId), isNull(rulesets.archivedAt)))
         .innerJoin(workflowSteps, eq(workflowSteps.id, rulesetSteps.stepId))
         .innerJoin(workflows, eq(workflows.id, workflowSteps.workflowId))
-        .where(inArray(workflows.id, wfIds))
+        .where(and(inArray(workflows.id, wfIds), rsEnv))
         .orderBy(rulesets.name, workflows.name, workflowSteps.order)
       : [];
     // 3β. rulesets που ειναι κατευθειαν στον πελατη
     const directRows = await this.db.select(rsColumns).from(rulesets)
       .innerJoin(rulesetCustomers, and(eq(rulesetCustomers.rulesetId, rulesets.id), eq(rulesetCustomers.customerId, cid)))
-      .where(isNull(rulesets.archivedAt));
+      .where(and(isNull(rulesets.archivedAt), rsEnv));
 
     type CustomerRuleset = {
-      id: number; name: string; description: string | null; trigger: string | null; updatedAt: Date;
+      id: number; name: string; description: string | null; trigger: string | null; environmentId: number | null; updatedAt: Date;
       /** true όταν ο πελάτης έχει το ruleset απευθείας (όχι μόνο μέσω workflow) */
       direct: boolean;
       usedIn: { workflow: { id: number; name: string }; step: { id: number; name: string } }[];
@@ -249,6 +251,11 @@ export class CustomersController {
     c.workflows.forEach((w) => names.set(`Workflow:${w.id}`, w.name));
     c.rules.forEach((r) => names.set(`Rule:${r.id}`, r.name));
     c.rulesets.forEach((r) => names.set(`Ruleset:${r.id}`, r.name));
+    // σε ποια περιβάλλοντα ανήκει ό,τι άλλαξε (τα rules μπορεί να είναι σε πολλά)
+    const envs = new Map<string, number[]>();
+    c.rules.forEach((r) => envs.set(`Rule:${r.id}`, r.environmentIds));
+    c.workflows.forEach((w) => w.environmentId && envs.set(`Workflow:${w.id}`, [w.environmentId]));
+    c.rulesets.forEach((r) => r.environmentId && envs.set(`Ruleset:${r.id}`, [r.environmentId]));
     requests.forEach((r) => {
       names.set(`CustomerRequest:${r.id}`, r.title);
       if (r.workflowId) names.set(`Workflow:${r.workflowId}`, r.workflowName!);
@@ -271,7 +278,7 @@ export class CustomersController {
     const [{ count }] = await this.db.select({ count: sql<number>`count(*)::int` }).from(changeLog).where(where);
     return {
       // αν δεν βρουμε ονομα (π.χ. σβηστηκε) βαζουμε null
-      items: rows.map((e) => ({ ...e, entityName: names.get(`${e.entityType}:${e.entityId}`) ?? null })),
+      items: rows.map((e) => ({ ...e, entityName: names.get(`${e.entityType}:${e.entityId}`) ?? null, environmentIds: envs.get(`${e.entityType}:${e.entityId}`) ?? [] })),
       total: count, page: q.page, pageSize: q.pageSize,
     };
   }

@@ -121,6 +121,7 @@ export async function createPlaceholderRule(name: string, customerIds?: number[]
     archivedAt: null,
     updatedAt: r.updatedAt,
     currentVersion: r.currentVersion?.version ?? null,
+    environmentIds: r.environments.map((e) => e.id),
   };
 }
 

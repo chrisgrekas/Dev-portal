@@ -1140,6 +1140,84 @@ describe('Dev Portal API', () => {
       });
     });
 
+    describe('environments: gold.dat.de -> test, www.dat.de -> prod', () => {
+      const enum_ = '7300004';
+      const call = (id: number) => ({ automatedStrategy: 'ApplyRuleStrategy', params: { values: { rule: [id] } } });
+      const wf = [{ id: 556, name: 'Αρχική', parents: [{ transition_id: null, workflow_id: 100, status_id: 1, name: 'Καταχωρημένο', roles: ['REPAIRER'] }], children: [] },
+        { id: 1, name: 'Καταχωρημένο', owner_id: null, parents: [], children: [{ transition_id: null, workflow_id: 100, status_id: 556, name: 'Αρχική', roles: ['REPAIRER'] }] }];
+      const envFile = (host: string, name: string) => file(
+        [rule(980, { name, passed: [call(981)], failed: [] }), rule(981, { name: `${name} target` })],
+        { version: 5, host, customerNumber: enum_, statusDetails: wf, workflows: [{ id: 100, name: 'Προεπιλογή' }],
+          rulesets: [{ id: 982, rules: [980, 981], statuses: [556], events: [], name: `${name} set`, active: true, ignoreWorkflows: 'ALL' }] },
+      );
+      const send = (path: string, buf: Buffer, fields: Record<string, string> = {}) => {
+        let req = request(server()).post(`/api/v1/rules/myclaim-import${path}`).set(auth()).field('customerNumber', enum_);
+        for (const [k, v] of Object.entries(fields)) req = req.field(k, v);
+        return req.attach('file', buf, 'x.json');
+      };
+      const statuses = (b: any) => [...b.items, ...b.rulesets, ...b.workflows].map((i: any) => i.status);
+      const importAll = async (buf: Buffer) => {
+        const { token } = (await send('/preview', buf).expect(200)).body;
+        return (await send('', buf, { token, selected: '980,981', selectedRulesets: '982', selectedWorkflows: '100', reason: 'x' }).expect(200)).body;
+      };
+      const hub = async () => (await request(server()).get(`/api/v1/customers/${enum_}`).set(auth()).expect(200)).body;
+      let env: Record<string, number>;
+
+      beforeAll(async () => {
+        await request(server()).post('/api/v1/customers').set(auth()).send({ name: 'MC env', customerNumber: enum_, type: 'insurance' }).expect(201);
+        const list = (await request(server()).get('/api/v1/environments').set(auth()).expect(200)).body;
+        env = Object.fromEntries(list.map((e: any) => [e.name, e.id]));
+      });
+
+      it('the same myClaim IDs live side by side, each linked only inside its own environment', async () => {
+        await importAll(envFile('www.dat.de', 'P'));
+        const before = await hub();
+        const p = (await send('/preview', envFile('gold.dat.de', 'T')).expect(200)).body;
+        expect(p.environment).toBe('test');
+        expect(statuses(p)).toEqual(['new', 'new', 'new', 'new']); // ίδια ids με το prod, κι όμως νέα
+        expect(await importAll(envFile('gold.dat.de', 'T'))).toEqual({ created: 4, updated: 0 });
+
+        const after = await hub();
+        const prod = <T extends { id: number }>(l: T[], old: T[]) => l.filter((x) => old.some((o) => o.id === x.id));
+        for (const k of ['rules', 'rulesets', 'workflows']) {
+          expect(after[k]).toHaveLength(before[k].length * 2);
+          expect(prod(after[k], before[k])).toEqual(before[k]); // τίποτα του prod δεν άλλαξε
+        }
+        expect(after.rules.map((r: any) => [r.name, r.environmentIds])).toEqual([['P', [env.prod]], ['P target', [env.prod]], ['T', [env.test]], ['T target', [env.test]]]);
+        for (const [name, id] of [['P', env.prod], ['T', env.test]] as const) {
+          const rs = after.rulesets.find((r: any) => r.name === `${name} set`);
+          const flow = after.workflows.find((w: any) => w.environmentId === id);
+          expect(rs.environmentId).toBe(id);
+          expect(rs.usedIn.map((u: any) => u.workflow.id)).toEqual([flow.id]);
+          const detail = (await request(server()).get(`/api/v1/rulesets/${rs.id}`).set(auth()).expect(200)).body;
+          expect(detail.rules.map((r: any) => r.name)).toEqual([name, `${name} target`]);
+          const r = (await request(server()).get(`/api/v1/rules/${detail.rules[0].id}`).set(auth()).expect(200)).body;
+          expect(r.currentVersion.actions[0]).toMatchObject({ layout: 'rule_ref', targetRuleId: detail.rules[1].id });
+        }
+        for (const [host, name] of [['www.dat.de', 'P'], ['gold.dat.de', 'T']]) {
+          expect(statuses((await send('/preview', envFile(host, name)).expect(200)).body)).toEqual(['same', 'same', 'same', 'same']);
+        }
+      });
+
+      it('the history of the customer is separate per environment', async () => {
+        const history = async (id?: number) => (await request(server())
+          .get(`/api/v1/customers/${enum_}/history?pageSize=100${id ? `&environmentId=${id}` : ''}`).set(auth()).expect(200)).body.items.filter((e: any) => e.entityType !== 'Customer');
+        const [test, prod, all] = [await history(env.test), await history(env.prod), await history()];
+        expect(test).toHaveLength(4);
+        expect(prod).toHaveLength(4);
+        expect(all).toHaveLength(8);
+        expect(test.every((e: any) => e.environmentIds.join() === String(env.test))).toBe(true);
+        expect(prod.every((e: any) => e.environmentIds.join() === String(env.prod))).toBe(true);
+      });
+
+      it('a preview token of one environment is not valid for the other; unknown hosts are rejected', async () => {
+        const { token } = (await send('/preview', envFile('www.dat.de', 'New')).expect(200)).body;
+        await send('', envFile('gold.dat.de', 'New'), { token, selected: '980', reason: 'x' }).expect(409);
+        expect((await send('/preview', envFile('evil.example', 'x')).expect(400)).body.message).toContain('Άγνωστο περιβάλλον');
+        await send('/preview', file([], { version: 5, customerNumber: enum_ })).expect(400); // v5 χωρίς host
+      });
+    });
+
     it('rejects wrong files, wrong customer, unusable rules and viewers', async () => {
       await preview(Buffer.from('not json')).expect(400);
       await preview(Buffer.from('{"rules":[]}')).expect(400);
@@ -1673,6 +1751,48 @@ describe('Dev Portal API', () => {
     });
   });
 
+  describe('translations', () => {
+    const url = '/api/v1/translations';
+    const server = () => app.getHttpServer();
+    const put = (body: object) => request(server()).put(url).set(auth()).send(body);
+    const log = async () => (await request(server()).get('/api/v1/changelog?entityType=Translation').set(auth()).expect(200)).body.items;
+
+    it('saves, updates and removes a translation, and logs each change', async () => {
+      await put({ lang: 'it', key: '{n} βήματα', text: ' {n} passaggi ' }).expect(200, { lang: 'it', key: '{n} βήματα', text: '{n} passaggi' });
+      await put({ lang: 'it', key: '{n} βήματα', text: '{n} passi' }).expect(200);
+      await put({ lang: 'it', key: '{n} βήματα', text: '{n} passi' }).expect(200); // ίδιο: χωρίς νέα εγγραφή
+      await put({ lang: 'de', key: '{n} βήματα', text: '{n} Schritte' }).expect(200);
+      expect((await request(server()).get(url).set(auth()).expect(200)).body).toEqual([
+        { lang: 'de', key: '{n} βήματα', text: '{n} Schritte' },
+        { lang: 'it', key: '{n} βήματα', text: '{n} passi' },
+      ]);
+
+      const one = () => request(server()).delete(url).query({ lang: 'it', key: '{n} βήματα' }).set(auth());
+      await one().expect(204);
+      await one().expect(404);
+      expect((await request(server()).get(url).set(auth()).expect(200)).body).toHaveLength(1);
+
+      const items = await log();
+      expect(items.map((i: any) => i.action)).toEqual(['delete', 'create', 'update', 'create']);
+      expect(items[2]).toMatchObject({ author: 'admin@example.com', reason: 'it · «{n} βήματα»: «{n} passaggi» → «{n} passi»' });
+    });
+
+    it('requires the same {placeholders}, a known language and some text', async () => {
+      const before = (await log()).length;
+      for (const body of [
+        { lang: 'it', key: '{n} βήματα', text: 'passaggi' },
+        { lang: 'it', key: '{n} βήματα', text: '{n} di {m}' },
+        { lang: 'it', key: 'Βήμα', text: '{n} passo' },
+        { lang: 'el', key: 'Βήμα', text: 'x' },
+        { lang: 'it', key: 'Βήμα', text: '   ' },
+        { lang: 'it', key: '', text: 'x' },
+        { lang: 'it', key: 'Βήμα', text: 'a\u0000b' },
+        { lang: 'it', key: 'Βήμα', text: 'x'.repeat(1001) },
+      ]) await put(body).expect(400);
+      expect((await log()).length).toBe(before);
+    });
+  });
+
   describe('customer requests', () => {
     const server = () => app.getHttpServer();
 
@@ -1859,6 +1979,7 @@ describe('Dev Portal API', () => {
         ['put', '/api/v1/customers/9000001/description'], ['post', '/api/v1/markdown/convert'],
         ['post', '/api/v1/customers'], ['patch', '/api/v1/customers/9000001'], ['delete', '/api/v1/customers/9000001'],
         ['post', '/api/v1/environments'],
+        ['put', '/api/v1/translations'], ['delete', '/api/v1/translations?lang=it&key=x'],
         ['post', '/api/v1/customers/9000001/requests'], ['patch', '/api/v1/customer-requests/1'],
         ['delete', '/api/v1/customer-requests/1'], ['post', '/api/v1/customer-requests/1/workflow'],
         ['post', '/api/v1/users'], ['patch', '/api/v1/users/1'], ['post', '/api/v1/api-keys'], ['delete', '/api/v1/api-keys/1'],

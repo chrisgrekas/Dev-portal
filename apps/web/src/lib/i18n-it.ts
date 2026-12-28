@@ -1,7 +1,7 @@
 import type { TextKey } from './i18n-en';
 
-/** Ιταλικά. Ίδια κλειδιά με το i18n-en.ts· αν λείπει κάποιο, το build αποτυγχάνει. */
-export const IT: Record<TextKey, string> = {
+/** Ιταλικά. Ίδια κλειδιά με το i18n-en.ts· αν λείπει κάποιο, δείχνεται στα ελληνικά και το γράφει το build. */
+export const IT: Partial<Record<TextKey, string>> = {
   // γενικά
   Αποθήκευση: 'Salva',
   Ακύρωση: 'Annulla',

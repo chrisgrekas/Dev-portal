@@ -344,6 +344,43 @@ textarea {
   background: var(--fill);
   font-weight: 500;
 }
+.translate-toggle {
+  width: 100%;
+  margin-top: 4px;
+}
+.translate-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 8px 16px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-lg);
+  font-size: 13.5px;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+.translate-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.translate-source {
+  margin: 0;
+  font-weight: 500;
+}
+.translate-wrong {
+  color: var(--red);
+}
+/* κείμενο που δείχνεται στα ελληνικά επειδή λείπει η μετάφραση (TranslateTool) */
+::highlight(missing-translation) {
+  text-decoration: underline dashed var(--orange);
+}
 .flag {
   flex: none;
   border-radius: 2px;

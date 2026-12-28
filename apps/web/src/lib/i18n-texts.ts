@@ -2,9 +2,11 @@
  * Τίτλοι, ετικέτες και μηνύματα στις σελίδες προβολής: [EN, IT, DE, FR, ES].
  * Κλειδί = το ελληνικό κείμενο όπως είναι στον κώδικα (ή στη βάση, για όσα γράφει η εισαγωγή από myClaim).
  * Το {x} συμπληρώνεται όταν εμφανίζεται. Ταιριάζουν μόνο ολόκληρα κείμενα, ποτέ ως πρόθεμα.
+ * Μετάφραση που λείπει ('' ή καθόλου): το κείμενο δείχνεται στα ελληνικά και συμπληρώνεται με δεξί κλικ μέσα
+ * από το portal. Όσες γράφτηκαν έτσι είναι στη βάση και υπερισχύουν.
  * Τα κουμπιά και τα tabs είναι στα i18n-en / -it / -de / -fr / -es.
  */
-type Row = readonly [en: string, it: string, de: string, fr: string, es: string];
+type Row = readonly [en?: string, it?: string, de?: string, fr?: string, es?: string];
 
 /** Θέση κάθε γλώσσας μέσα στη γραμμή. */
 export const TEXT_INDEX = { en: 0, it: 1, de: 2, fr: 3, es: 4 } as const;
@@ -36,6 +38,22 @@ export const TEXTS = {
   Συντάκτης: ['Editor', 'Redattore', 'Bearbeiter', 'Éditeur', 'Editor'],
   Αναγνώστης: ['Viewer', 'Lettore', 'Leser', 'Lecteur', 'Lector'],
   'Κύρια πλοήγηση': ['Main navigation', 'Navigazione principale', 'Hauptnavigation', 'Navigation principale', 'Navegación principal'],
+
+  // ---------- διόρθωση μεταφράσεων ----------
+  'Διόρθωση μεταφράσεων': ['Fix translations', 'Correggi traduzioni', 'Übersetzungen korrigieren', 'Corriger les traductions', 'Corregir traducciones'],
+  'Δεξί κλικ σε ένα κείμενο για διόρθωση': ['Right-click a text to fix it', 'Clic destro su un testo per correggerlo', 'Rechtsklick auf einen Text zum Korrigieren', 'Clic droit sur un texte pour le corriger', 'Clic derecho en un texto para corregirlo'],
+  Μετάφραση: ['Translation', 'Traduzione', 'Übersetzung', 'Traduction', 'Traducción'],
+  'Μετάφραση: {lang}': ['Translation: {lang}', 'Traduzione: {lang}', 'Übersetzung: {lang}', 'Traduction : {lang}', 'Traducción: {lang}'],
+  'Κείμενο στα ελληνικά': ['Greek text', 'Testo in greco', 'Griechischer Text', 'Texte en grec', 'Texto en griego'],
+  'Κράτησε όπως είναι: {vars}': ['Keep as is: {vars}', 'Lascia invariato: {vars}', 'Unverändert lassen: {vars}', 'À conserver tel quel : {vars}', 'Dejar tal cual: {vars}'],
+  'Επαναφορά αρχικής': ['Restore original', 'Ripristina originale', 'Original wiederherstellen', 'Rétablir l’original', 'Restaurar original'],
+  'Ισχύει για όλους τους χρήστες του portal. Οι υπόλοιποι τη βλέπουν μόλις ανανεώσουν τη σελίδα.': [
+    'Applies to all portal users. Others see it once they reload the page.',
+    'Vale per tutti gli utenti del portale. Gli altri la vedono ricaricando la pagina.',
+    'Gilt für alle Nutzer des Portals. Andere sehen sie nach dem Neuladen der Seite.',
+    'S’applique à tous les utilisateurs du portail. Les autres la voient après avoir rechargé la page.',
+    'Se aplica a todos los usuarios del portal. Los demás la ven al recargar la página.',
+  ],
 
   // ---------- σύνδεση ----------
   'Συνδέσου για να συνεχίσεις.': ['Log in to continue.', 'Accedi per continuare.', 'Melde dich an, um fortzufahren.', 'Connectez-vous pour continuer.', 'Inicia sesión para continuar.'],

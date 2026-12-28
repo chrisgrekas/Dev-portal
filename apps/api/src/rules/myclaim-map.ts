@@ -2,7 +2,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { MAX } from '../common/limits';
-import type { RuleAction, RuleBranch } from '../db/schema';
+import type { MyclaimEnv, RuleAction, RuleBranch } from '../db/schema';
 
 export const MYCLAIM_FORMAT = 'devportal-myclaim-rules';
 const MAX_RULES = 1000;
@@ -53,7 +53,11 @@ export interface MappedWorkflow {
   statuses: { id: string; name: string }[];
   transitions: MappedTransition[];
 }
+/** Σε ποιο περιβάλλον πάει κάθε myClaim. Ο σελιδοδείκτης γράφει το host στο αρχείο. */
+const HOST_ENV = new Map<string, MyclaimEnv>([['www.dat.de', 'prod'], ['gold.dat.de', 'test']]);
+
 export interface MyclaimFile {
+  env: MyclaimEnv;
   customerNumber: string; exportedAt: string | null; warnings: string[];
   rules: MappedRule[]; rulesets: MappedRuleset[]; workflows: MappedWorkflow[];
 }
@@ -511,9 +515,13 @@ export function parseMyclaimFile(buffer: Buffer): MyclaimFile {
   if (!isObj(data) || data.format !== MYCLAIM_FORMAT || !Array.isArray(data.rules)) {
     throw new BadRequestException('Δεν είναι αρχείο εξαγωγής από το myClaim.');
   }
-  if ((data.version !== 3 && data.version !== 4) || !Array.isArray(data.statuses) || !Array.isArray(data.statusDetails)) {
+  if (![3, 4, 5].includes(data.version as number) || !Array.isArray(data.statuses) || !Array.isArray(data.statusDetails)) {
     throw new BadRequestException('Το αρχείο είναι από παλιό σελιδοδείκτη. Σύρε ξανά τον σελιδοδείκτη από εδώ και κάνε νέα εξαγωγή.');
   }
+  // μέχρι την v4 ο σελιδοδείκτης έτρεχε μόνο στο www.dat.de και δεν έγραφε host
+  const host = data.host === undefined && data.version !== 5 ? 'www.dat.de' : str(data.host);
+  const env = HOST_ENV.get(host);
+  if (!env) throw new BadRequestException(`Άγνωστο περιβάλλον myClaim: ${host.slice(0, 100) || '(λείπει)'}.`);
   const names: StatusNames = new Map(data.statuses.filter(isObj).map((s) => [str(s.id), str(s.name).trim()] as const).filter(([id, name]) => id && name));
   const rawRulesets = Array.isArray(data.rulesets) ? data.rulesets : [];
   if (data.rules.length > MAX_RULES || rawRulesets.length > MAX_RULES) throw new BadRequestException(`Το αρχείο έχει πάνω από ${MAX_RULES} rules ή rulesets.`);
@@ -536,6 +544,7 @@ export function parseMyclaimFile(buffer: Buffer): MyclaimFile {
     if (new Set(list.map((r) => r.myclaimId)).size !== list.length) throw new BadRequestException('Το αρχείο έχει το ίδιο rule ή ruleset δύο φορές.');
   }
   return {
+    env,
     customerNumber: str(data.customerNumber),
     exportedAt: typeof data.exportedAt === 'string' ? data.exportedAt : null,
     warnings: (Array.isArray(data.warnings) ? data.warnings : []).filter((w): w is string => typeof w === 'string').slice(0, 100),

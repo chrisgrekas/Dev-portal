@@ -80,6 +80,7 @@ export class RulesService {
         source: rules.source, updatedAt: rules.updatedAt, archivedAt: rules.archivedAt,
         // subquery που βρισκει την μεγαλυτερη εκδοση για καθε rule
         currentVersion: sql<number>`(select max(${ruleVersions.version}) from ${ruleVersions} where ${ruleVersions.ruleId} = ${rules.id})`,
+        environmentIds: sql<number[]>`coalesce((select array_agg(${ruleEnvironments.environmentId} order by ${ruleEnvironments.environmentId}) from ${ruleEnvironments} where ${ruleEnvironments.ruleId} = ${rules.id}), '{}')`,
       })
       .from(rules).where(where).orderBy(rules.name).limit(q.pageSize).offset(offset(q));
     const [{ count }] = await this.db.select({ count: sql<number>`count(*)::int` }).from(rules).where(where);

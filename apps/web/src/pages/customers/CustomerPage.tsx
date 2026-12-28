@@ -1,4 +1,4 @@
-import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { api, ApiError } from '../../api/client';
@@ -199,8 +199,9 @@ function Hub({ number }: { number: string }) {
   const workflows = c.workflows.filter((w) => !env || w.environmentId === env);
   const wfIds = new Set(workflows.map((w) => w.id));
   const rules = c.rules.filter((r) => !env || r.environmentIds.includes(env));
-  // Τα rulesets που ανήκουν απευθείας στον πελάτη δεν έχουν περιβάλλον — φαίνονται πάντα.
+  // Τα rulesets χωρίς περιβάλλον φαίνονται σε όλα.
   const rulesets = c.rulesets
+    .filter((r) => !env || r.environmentId === null || r.environmentId === env)
     .map((r) => ({ ...r, usedIn: r.usedIn.filter((u) => wfIds.has(u.workflow.id)) }))
     .filter((r) => r.direct || r.usedIn.length > 0);
 
@@ -292,6 +293,7 @@ function Hub({ number }: { number: string }) {
                     {r.description && <div className="list-sub">{r.description}</div>}
                   </div>
                   <div className="list-meta list-meta-wrap">
+                    {!env && envName(r.environmentId) && <Badge>{envName(r.environmentId)}</Badge>}
                     {r.trigger && (
                       <span title={tx('Τρέχει: {x}', { x: r.trigger })}>
                         <Badge tone="accent">{r.trigger}</Badge>
@@ -380,7 +382,7 @@ function Hub({ number }: { number: string }) {
   } else if (tab === 'description') {
     body = <CustomerDescription customer={c} canEdit={canEdit} onDirtyChange={onDescDirty} />;
   } else {
-    body = <HistoryList query={history} onPage={setHistoryPage} page={historyPage} withC={withC} />;
+    body = <HistoryList query={history} onPage={setHistoryPage} page={historyPage} withC={withC} envName={env ? undefined : envName} />;
   }
 
   return (
@@ -514,11 +516,14 @@ function HistoryList({
   page,
   onPage,
   withC,
+  envName,
 }: {
   query: UseQueryResult<Page<CustomerHistoryEntry>>;
   page: number;
   onPage: (p: number) => void;
   withC: (path: string) => string;
+  /** όνομα περιβάλλοντος σε κάθε εγγραφή· λείπει όταν η λίστα είναι ήδη ενός περιβάλλοντος */
+  envName?: (id: number | null) => string | undefined;
 }) {
   const tx = useT();
   return (
@@ -558,6 +563,7 @@ function HistoryList({
                             ) : (
                               <span className="log-entity">{name}</span>
                             )}
+                            {e.environmentIds.map((id) => envName?.(id) && <Fragment key={id}> <Badge>{envName(id)}</Badge></Fragment>)}
                           </div>
                           {st && (
                             <div className="log-status">

@@ -125,6 +125,7 @@ export default function AllPage() {
                       </div>
                       <div className="list-meta">
                         {'environmentId' in item && envName(item.environmentId) && <Badge>{envName(item.environmentId)}</Badge>}
+                        {'environmentIds' in item && item.environmentIds.map((id) => envName(id) && <Badge key={id}>{envName(id)}</Badge>)}
                         {'currentVersion' in item && item.currentVersion != null && <Badge>v{item.currentVersion}</Badge>}
                         <span className="list-time">{timeAgo(item.updatedAt)}</span>
                       </div>

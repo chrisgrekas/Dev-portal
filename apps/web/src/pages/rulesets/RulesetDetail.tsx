@@ -7,7 +7,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { useCustomerContext } from '../../lib/customer';
 import { Button, Empty, ErrorState, Icon, Loading, PageHeader, Section } from '../../components/ui';
 import { formatDateTime } from '../../lib/format';
-import { useIdParam, useTitle } from '../../lib/hooks';
+import { useEnvironments, useIdParam, useTitle } from '../../lib/hooks';
 import NotFound from '../NotFound';
 import { RulesetSheet } from './RulesetSheet';
 import { CopySheet } from '../../components/CopySheet';
@@ -24,6 +24,7 @@ function RulesetPage({ id }: { id: number }) {
   const tx = useT();
   const { canEdit } = useAuth();
   const ctx = useCustomerContext();
+  const envs = useEnvironments();
   const [editing, setEditing] = useState(false);
   const [copying, setCopying] = useState(false);
   const [archive, setArchive] = useState<null | 'archive' | 'restore'>(null);
@@ -102,6 +103,7 @@ function RulesetPage({ id }: { id: number }) {
             ['Event', rs.trigger],
             [tx('Αυτόματα'), rs.automatic ? tx('Ναι') : tx('Όχι')],
             ['myClaim ID', rs.myclaimId],
+            [tx('Περιβάλλον'), envs.data?.find((e) => e.id === rs.environmentId)?.name],
           ] as const
         ).map(([label, value]) => (
           <div key={label}>

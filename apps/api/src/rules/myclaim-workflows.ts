@@ -1,7 +1,8 @@
 // Τα workflows της εισαγωγής από myClaim: σύγκριση με τα workflows του πελάτη και εγγραφή (μέσα στο transaction της εισαγωγής).
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { DB } from '../db/client';
-import { workflowCustomers, workflows, workflowSteps, workflowTransitions } from '../db/schema';
+import type { MyclaimEnv } from '../db/schema';
+import { environments, workflowCustomers, workflows, workflowSteps, workflowTransitions } from '../db/schema';
 import { nameKey, sameRoles } from '../workflows/workflow-markdown';
 import type { MappedWorkflow } from './myclaim-map';
 
@@ -29,11 +30,19 @@ export interface WorkflowPlanItem {
 }
 
 type Reader = Pick<DB, 'select'>;
+/** Το περιβάλλον όπου γράφει η εισαγωγή. */
+export interface ImportTarget { env: MyclaimEnv; environmentId: number }
 
-async function customerWorkflows(db: Reader, customerId: number) {
-  const wfs = await db.select({ id: workflows.id, name: workflows.name, myclaimId: workflows.myclaimId }).from(workflows)
+/**
+ * Τα workflows του πελάτη σε ένα περιβάλλον. Όσα ήρθαν από το myClaim ανήκουν εκεί από όπου ήρθαν· όσα γράφτηκαν
+ * στο portal ανήκουν στο test μόνο αν το λένε ρητά, αλλιώς στο prod.
+ */
+async function customerWorkflows(db: Reader, customerId: number, env: MyclaimEnv) {
+  const all = await db.select({ id: workflows.id, name: workflows.name, myclaimId: workflows.myclaimId, myclaimEnv: workflows.myclaimEnv, environment: environments.name }).from(workflows)
+    .leftJoin(environments, eq(environments.id, workflows.environmentId))
     .innerJoin(workflowCustomers, and(eq(workflowCustomers.workflowId, workflows.id), eq(workflowCustomers.customerId, customerId)))
     .where(isNull(workflows.requestId)).orderBy(workflows.id);
+  const wfs = all.filter((w) => (w.myclaimId ? w.myclaimEnv : w.environment === 'test' ? 'test' : 'prod') === env);
   const ids = wfs.map((w) => w.id);
   const steps = ids.length
     ? await db.select({ id: workflowSteps.id, workflowId: workflowSteps.workflowId, name: workflowSteps.name, order: workflowSteps.order, myclaimId: workflowSteps.myclaimId })
@@ -46,17 +55,12 @@ async function customerWorkflows(db: Reader, customerId: number) {
   return { wfs, steps, transitions };
 }
 
-/** Τα workflows του πελάτη (για την επιλογή «ενημέρωση του…»). */
-export async function workflowChoices(db: Reader, customerId: number) {
-  return (await customerWorkflows(db, customerId)).wfs.map(({ id, name, myclaimId }) => ({ id, name, myclaimId }));
-}
-
 /**
  * selected: ποια workflows θα περάσουν (για τα βήματα που θα δουν τα rulesets).
  * Επιστρέφει και τα βήματα όλων των workflows του πελάτη όπως θα είναι μετά την εισαγωγή.
  */
-export async function planWorkflows(db: Reader, list: MappedWorkflow[], customerId: number, targets: WorkflowTargets, selected: Set<string> | null) {
-  const { wfs, steps, transitions } = await customerWorkflows(db, customerId);
+export async function planWorkflows(db: Reader, list: MappedWorkflow[], customerId: number, targets: WorkflowTargets, selected: Set<string> | null, env: MyclaimEnv) {
+  const { wfs, steps, transitions } = await customerWorkflows(db, customerId, env);
   const used = new Set<number>();
   const items = list.map((wf): WorkflowPlanItem => {
     const item: WorkflowPlanItem = {
@@ -138,8 +142,8 @@ export async function planWorkflows(db: Reader, list: MappedWorkflow[], customer
 }
 
 /** Τα βήματα του πελάτη όπως είναι τώρα στη βάση (μετά την εγγραφή των workflows). */
-export async function realSteps(db: Reader, customerId: number): Promise<VirtualStep[]> {
-  const { wfs, steps } = await customerWorkflows(db, customerId);
+export async function realSteps(db: Reader, customerId: number, env: MyclaimEnv): Promise<VirtualStep[]> {
+  const { wfs, steps } = await customerWorkflows(db, customerId, env);
   return steps.map((s) => {
     const wf = wfs.find((w) => w.id === s.workflowId)!;
     return { id: s.id, name: s.name, workflow: wf.name, myclaimId: s.myclaimId, workflowMyclaimId: wf.myclaimId };
@@ -147,14 +151,16 @@ export async function realSteps(db: Reader, customerId: number): Promise<Virtual
 }
 
 /** Γράφει ένα workflow. Δεν σβήνει τίποτα: βήματα και μεταβάσεις που υπάρχουν μόνο στο portal μένουν. */
-export async function applyWorkflow(tx: Pick<DB, 'select' | 'insert' | 'update'>, i: WorkflowPlanItem, customerId: number) {
+export async function applyWorkflow(tx: Pick<DB, 'select' | 'insert' | 'update'>, i: WorkflowPlanItem, customerId: number, { env, environmentId }: ImportTarget) {
   const wf = i.workflow;
   let id: number;
   if (i.target) {
     id = i.target.id;
-    await tx.update(workflows).set({ myclaimId: wf.myclaimId, updatedAt: new Date() }).where(eq(workflows.id, id));
+    await tx.update(workflows).set({
+      myclaimId: wf.myclaimId, myclaimEnv: env, environmentId: sql`coalesce(${workflows.environmentId}, ${environmentId})`, updatedAt: new Date(),
+    }).where(eq(workflows.id, id));
   } else {
-    [{ id }] = await tx.insert(workflows).values({ name: wf.name, myclaimId: wf.myclaimId }).returning({ id: workflows.id });
+    [{ id }] = await tx.insert(workflows).values({ name: wf.name, myclaimId: wf.myclaimId, myclaimEnv: env, environmentId }).returning({ id: workflows.id });
     await tx.insert(workflowCustomers).values({ workflowId: id, customerId });
   }
   const stepOf = new Map(i.matched);

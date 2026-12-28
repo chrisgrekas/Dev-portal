@@ -3,7 +3,7 @@ import type { ElkExtendedEdge, ElkNode, ElkPort } from 'elkjs/lib/elk-api';
 import type { WorkflowGraph } from '../api/types';
 import { Link } from 'react-router-dom';
 import { ErrorState, Icon, IconButton, Loading } from './ui';
-import { T, msg, tr, useLang, useT } from '../lib/i18n';
+import { T, msg, tr, useT, useTextVersion } from '../lib/i18n';
 import { diagramToPng } from '../lib/diagram-png';
 import { finalStateColor, getRoleTheme } from '../lib/roles';
 import { trWorkflowRole } from '../lib/stored';
@@ -572,7 +572,7 @@ export function WorkflowDiagram({
   handle?: Ref<DiagramHandle>;
 }) {
   const tx = useT();
-  const [lang] = useLang();
+  const textVersion = useTextVersion();
   // Rulesets δίπλα στα βήματα: κρυμμένα εξ ορισμού, η επιλογή θυμάται στον browser.
   // Ο χώρος τους κρατιέται πάντα στη διάταξη (ELK), οπότε η εναλλαγή δεν μετακινεί βήματα ή βέλη.
   const [showRulesets, setShowRulesets] = useState(() => localStorage.getItem(SHOW_RULESETS_KEY) === '1');
@@ -615,8 +615,8 @@ export function WorkflowDiagram({
     return () => {
       alive = false;
     };
-    // η γλώσσα αλλάζει το πλάτος των ρόλων, άρα και τη διάταξη
-  }, [graph, lang]);
+    // η γλώσσα (ή μια νέα μετάφραση) αλλάζει το πλάτος των ρόλων, άρα και τη διάταξη
+  }, [graph, textVersion]);
 
   // νέα δεδομένα από τον server -> οι τοπικές θέσεις δεν χρειάζονται πια
   useEffect(() => setLocal(new Map()), [graph]);
