@@ -156,8 +156,10 @@ async function exportRules() {
         }
         for (const f of Array.isArray(c?.filter) ? c.filter : []) walk(f, null, groups);
         for (const a of [...(r?.passed ?? []), ...(r?.failed ?? [])]) {
-          const id = String(a?.params?.values?.templateId ?? '');
-          if (a?.automatedStrategy === 'SaveTemplateFieldsStrategy' && /^\d+$/.test(id)) use(entitiesUsed, `FieldSet.${id}`);
+          for (const d of Array.isArray(a?.params?.definitions) ? a.params.definitions : []) {
+            const id = String(a.params.values?.[d?.key] ?? '');
+            if (d?.paramType === 'TEMPLATE' && /^\d+$/.test(id)) use(entitiesUsed, `FieldSet.${id}`);
+          }
         }
       }
       const base = '/myClaim/json/helper/ConditionFields?conditionFieldsType=SQL_PROVIDER';
@@ -215,14 +217,22 @@ async function exportRules() {
         }
       }
     }
+    // κάθε πελάτης έχει το δίκτυό του (π.χ. DATHELLAS, GROUPAMA)
+    const networks = new Set<string>([...rules, ...rulesets].flatMap((r) => (r as { networkTypes?: string[] }).networkTypes ?? []));
+    if (!networks.size) networks.add('DATHELLAS');
     for (const [key, used] of optionsUsed) {
       box.textContent = 'Εξαγωγή ονομάτων παραμέτρων…';
       try {
-        const answer = emailKeys.has(key)
-          ? await call('/myClaim/restApi/v1/configResources/EMAIL_TEMPLATE?networkTypes=DATHELLAS')
-          : await call(`/myClaim/json/core/GetListSourceOptions?sourceName=${encodeURIComponent(key)}`, { networkType: 'DATHELLAS' });
-        const rows = Array.isArray(answer) ? answer : answer?.data; // το restApi δίνει κατευθείαν τη λίστα
-        if (!Array.isArray(rows)) throw new Error('άγνωστη απάντηση');
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const rows: any[] = [];
+        for (const n of networks) {
+          const answer = emailKeys.has(key)
+            ? await call(`/myClaim/restApi/v1/configResources/EMAIL_TEMPLATE?networkTypes=${encodeURIComponent(n)}`)
+            : await call(`/myClaim/json/core/GetListSourceOptions?sourceName=${encodeURIComponent(key)}`, { networkType: n });
+          const part = Array.isArray(answer) ? answer : answer?.data; // το restApi δίνει κατευθείαν τη λίστα
+          if (!Array.isArray(part)) throw new Error('άγνωστη απάντηση');
+          rows.push(...part);
+        }
         const options = emailKeys.has(key) ? rows.map((o) => ({ value: o?.id, label: o?.name })) : rows;
         const found = options.filter((o) => used.has(String(o?.value)) && typeof o.label === 'string' && o.label);
         if (!found.length) throw new Error('η λίστα δεν έχει τις τιμές των rules');

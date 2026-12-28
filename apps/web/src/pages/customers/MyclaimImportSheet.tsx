@@ -6,6 +6,7 @@ import { Sheet } from '../../components/Sheet';
 import { Badge, Button, Field, Segmented } from '../../components/ui';
 import { formatDateTime } from '../../lib/format';
 import { myclaimBookmarklet } from '../../lib/myclaimExport';
+import { myclaimTransferBookmarklet } from '../../lib/myclaimTransfer';
 
 const MAX_BYTES = 5 * 1024 * 1024; // ίδιο με το όριο του API
 const canImport = (i: MyclaimImportItem) => i.status === 'new' || i.status === 'changed';
@@ -243,6 +244,15 @@ export function MyclaimImportSheet({ customer, onClose }: { customer: CustomerRe
           Το αρχείο γράφει από ποιο myClaim ήρθε: το gold.dat.de πάει στο περιβάλλον test και το www.dat.de στο prod, χωριστά.{' '}
           Το αρχείο περιέχει τα rules όπως είναι στο myClaim, μαζί με τυχόν κωδικούς και κλειδιά. Σβήσ' το από τις Λήψεις μετά την εισαγωγή.
         </p>
+      )}
+      {!plan && (
+        <div className="sheet-note">
+          <strong>Μεταφορά από παραγωγή σε gold:</strong> σύρε και αυτό το κουμπί στη γραμμή σελιδοδεικτών:{' '}
+          <a className="mc-bookmarklet" ref={(a) => a?.setAttribute('href', myclaimTransferBookmarklet())} onClick={(e) => e.preventDefault()}>
+            Μεταφορά στο gold
+          </a>{' '}
+          Κάνε εξαγωγή από την παραγωγή, άνοιξε τη «Διαχείριση κανόνων» στο gold.dat.de, πάτησέ τον και διάλεξε το αρχείο. Βλέπεις τις διαφορές και εγκρίνεις URLs, κλειδιά και παραλήπτες πριν γραφτεί οτιδήποτε.
+        </div>
       )}
       <div className="wf-import-tools">
         <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={onFile} />
