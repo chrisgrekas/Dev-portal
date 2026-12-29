@@ -247,11 +247,11 @@ export function MyclaimImportSheet({ customer, onClose }: { customer: CustomerRe
       )}
       {!plan && (
         <div className="sheet-note">
-          <strong>Μεταφορά από παραγωγή σε gold:</strong> σύρε και αυτό το κουμπί στη γραμμή σελιδοδεικτών:{' '}
+          <strong>Μεταφορά από το ένα myClaim στο άλλο:</strong> σύρε και αυτό το κουμπί στη γραμμή σελιδοδεικτών:{' '}
           <a className="mc-bookmarklet" ref={(a) => a?.setAttribute('href', myclaimTransferBookmarklet())} onClick={(e) => e.preventDefault()}>
-            Μεταφορά στο gold
+            Μεταφορά myClaim
           </a>{' '}
-          Κάνε εξαγωγή από την παραγωγή, άνοιξε τη «Διαχείριση κανόνων» στο gold.dat.de, πάτησέ τον και διάλεξε το αρχείο. Βλέπεις τις διαφορές και εγκρίνεις URLs, κλειδιά και παραλήπτες πριν γραφτεί οτιδήποτε.
+          Κάνε εξαγωγή από το ένα (παραγωγή ή gold), άνοιξε τη «Διαχείριση κανόνων» στο άλλο, πάτησέ τον και διάλεξε το αρχείο. Γράφει εκεί που τον πατάς. Βλέπεις τις διαφορές και εγκρίνεις URLs, κλειδιά και παραλήπτες πριν γραφτεί οτιδήποτε.
         </div>
       )}
       <div className="wf-import-tools">

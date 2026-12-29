@@ -105,6 +105,14 @@ describe('μεταφορά myClaim', () => {
     expect(tip({ 'x-functions-key': 'φανταστικό' }).tips[0]).toContain('κλειδί');
   });
 
+  it('οδηγίες προς παραγωγή: gold -> www, δοκιμαστικά που δεν έχουν ζευγάρι τα λέει', () => {
+    const tip = (value: unknown, known: string[] = []) => core.advise({ value: '', param: 'url', strategy: 'CallUrlStrategy' }, value, known, true);
+    expect(tip('https://gold.dat.de/x').swaps).toEqual([{ from: 'gold.dat.de', to: 'www.dat.de' }]);
+    expect(tip('https://gold.val.gr/a', ['gold.val.gr', 'val.gr']).swaps).toEqual([{ from: 'gold.val.gr', to: 'val.gr' }]);
+    expect(tip('https://gold.val.gr/a', ['gold.val.gr'])).toMatchObject({ swaps: [], tips: [expect.stringContaining('μοιάζει δοκιμαστικό')] });
+    expect(tip('https://www.dat.de/x')).toMatchObject({ swaps: [], tips: [expect.stringContaining('σωστή διεύθυνση')] });
+  });
+
   it('σειρά: πρώτα όσα καλούνται, οι κύκλοι χωριστά', () => {
     const needs: Record<string, string[]> = { a: ['b'], b: ['c', 'έξω'], c: [], d: ['e'], e: ['d'] };
     expect(core.order(Object.keys(needs), (id) => needs[id])).toEqual({ sorted: ['c', 'b', 'a'], cycle: ['d', 'e'] });

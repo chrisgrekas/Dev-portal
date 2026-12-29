@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-// Ο σελιδοδείκτης «Μεταφορά στο gold»: τρέχει μέσα στο gold.dat.de και δημιουργεί / ενημερώνει εκεί rules και rulesets
-// από αρχείο εξαγωγής της παραγωγής (βλ. myclaimExport.ts). Γράφει ΜΟΝΟ στο gold και μόνο μετά από επιβεβαίωση.
+// Ο σελιδοδείκτης «Μεταφορά myClaim»: δημιουργεί / ενημερώνει rules και rulesets στο myClaim που είναι ανοιχτό, από αρχείο
+// εξαγωγής του ΑΛΛΟΥ περιβάλλοντος (βλ. myclaimExport.ts): παραγωγή -> gold ή gold -> παραγωγή. Γράφει μόνο μετά από επιβεβαίωση.
+// Στην παραγωγή χρειάζεται και ο αριθμός πελάτη, και άλλος πελάτης δεν επιτρέπεται.
 //
 // ΠΡΟΣΟΧΗ: και οι δύο συναρτήσεις γίνονται κείμενο με toString(), άρα δεν χρησιμοποιούν τίποτα έξω από αυτές.
 
@@ -152,23 +153,34 @@ export function transferCore() {
   /** Διευθύνσεις μέσα σε ένα κείμενο: 'https://a.gr:81/x' -> 'a.gr:81' */
   const hostsOf = (text: string): string[] => [...new Set([...text.matchAll(/https?:\/\/([\w.-]+(?::\d+)?)/gi)].map((m) => m[1].toLowerCase()))];
   const withHost = (text: string, from: string, to: string) => text.replace(/(https?:\/\/)([\w.-]+(?::\d+)?)/gi, (all, p, x) => (x.toLowerCase() === from ? p + to : all));
-  /** Οδηγίες για μια τιμή που θέλει έγκριση. known: διευθύνσεις που υπάρχουν ήδη σε rules, για να βρεθεί το δοκιμαστικό ζευγάρι τους. */
-  const advise = (e: Pick<External, 'value' | 'param' | 'strategy'>, value: any, known: string[]) => {
+  /** Οδηγίες για μια τιμή που θέλει έγκριση. known: διευθύνσεις που υπάρχουν ήδη σε rules, για να βρεθεί το ζευγάρι τους στο άλλο περιβάλλον. */
+  const advise = (e: Pick<External, 'value' | 'param' | 'strategy'>, value: any, known: string[], toProd = false) => {
     const text = toText(value);
     const tips: string[] = [];
     const swaps: { from: string; to: string }[] = [];
     for (const from of hostsOf(text).filter((x) => x !== 'schemas.xmlsoap.org' && x !== 'www.w3.org')) {
+      const isTest = /(^|[.-])(gold|test|staging|dev|uat|sandbox)[.-]/.test(from);
+      if (toProd) {
+        const bare = from.replace(/^gold\./, '');
+        const to = from === 'gold.dat.de' ? 'www.dat.de' : bare === from ? undefined : [`www.${bare}`, bare].find((x) => known.includes(x));
+        if (to) {
+          swaps.push({ from, to });
+          tips.push(`Καλεί το ΔΟΚΙΜΑΣΤΙΚΟ (${from}). Για την παραγωγή άλλαξέ το σε ${to}.`);
+        } else if (isTest) tips.push(`Το ${from} μοιάζει δοκιμαστικό. Γράψε τη διεύθυνση της παραγωγής.`);
+        else tips.push(`Καλεί το ${from}. Έλεγξε ότι είναι η σωστή διεύθυνση για την παραγωγή.`);
+        continue;
+      }
       const gold = `gold.${from.replace(/^www\./, '')}`;
-      if (/(^|[.-])(gold|test|staging|dev|uat|sandbox)[.-]/.test(from)) tips.push(`Το ${from} μοιάζει ήδη δοκιμαστικό. Αν είναι σωστό, έγκρινέ το.`);
+      if (isTest) tips.push(`Το ${from} μοιάζει ήδη δοκιμαστικό. Αν είναι σωστό, έγκρινέ το.`);
       else if (from === 'www.dat.de' || known.includes(gold)) {
         swaps.push({ from, to: gold });
         tips.push(`Καλεί την ΠΑΡΑΓΩΓΗ (${from}). Για δοκιμές άλλαξέ το σε ${gold}.`);
       } else tips.push(`Καλεί το ${from}. Δεν ξέρω δοκιμαστική διεύθυνσή του: αν υπάρχει, γράψ' την· αλλιώς έγκρινέ το μόνο αν επιτρέπεται να το καλεί το gold.`);
     }
-    if (/[\w.+-]+@[\w-]+\.\w/.test(text)) tips.push('Έχει διευθύνσεις email: θα φεύγουν πραγματικά μηνύματα. Για δοκιμές βάλε το δικό σου.');
-    else if (/email/i.test(e.strategy) && !hostsOf(text).length) tips.push('Ορίζει ποιος παίρνει email. Έλεγξε ότι στο gold αυτοί οι ρόλοι έχουν δοκιμαστικές διευθύνσεις.');
-    if (/password|secret|api[-_ ]?key|functions-key|bearer|authorization/i.test(text)) tips.push('Έχει κλειδί ή κωδικό της παραγωγής. Αν το gold έχει άλλον, γράψε εκείνον.');
-    return { tips: tips.length ? tips : ['Έλεγξε ότι η τιμή κάνει και για το gold.'], swaps };
+    if (/[\w.+-]+@[\w-]+\.\w/.test(text)) tips.push(toProd ? 'Έχει διευθύνσεις email. Έλεγξε ότι είναι οι κανονικές και όχι κάποια δοκιμαστική.' : 'Έχει διευθύνσεις email: θα φεύγουν πραγματικά μηνύματα. Για δοκιμές βάλε το δικό σου.');
+    else if (/email/i.test(e.strategy) && !hostsOf(text).length) tips.push(toProd ? 'Ορίζει ποιος παίρνει email: θα φεύγουν σε πραγματικούς παραλήπτες.' : 'Ορίζει ποιος παίρνει email. Έλεγξε ότι στο gold αυτοί οι ρόλοι έχουν δοκιμαστικές διευθύνσεις.');
+    if (/password|secret|api[-_ ]?key|functions-key|bearer|authorization/i.test(text)) tips.push(toProd ? 'Έχει κλειδί ή κωδικό του gold. Αν η παραγωγή έχει άλλον, γράψε εκείνον.' : 'Έχει κλειδί ή κωδικό της παραγωγής. Αν το gold έχει άλλον, γράψε εκείνον.');
+    return { tips: tips.length ? tips : [`Έλεγξε ότι η τιμή κάνει και για ${toProd ? 'την παραγωγή' : 'το gold'}.`], swaps };
   };
 
   /** Τι θα άλλαζε στο rule του προορισμού. Χωρίς id, uuid, ιδιοκτήτη και ενεργό: αυτά μένουν του προορισμού.
@@ -236,14 +248,19 @@ export function transferCore() {
 
 async function transferRules(core: ReturnType<typeof transferCore>) {
   const w = window as any;
-  if (location.hostname !== 'gold.dat.de' || !location.pathname.startsWith('/myClaim/')) {
-    alert('Η μεταφορά γράφει μόνο στο δοκιμαστικό. Άνοιξε τη «Διαχείριση κανόνων» στο gold.dat.de και ξαναπάτησε τον σελιδοδείκτη.');
+  if (!['www.dat.de', 'gold.dat.de'].includes(location.hostname) || !location.pathname.startsWith('/myClaim/')) {
+    alert('Άνοιξε τη «Διαχείριση κανόνων» στο myClaim όπου θέλεις να γραφτούν τα rules (gold.dat.de ή www.dat.de) και ξαναπάτησε τον σελιδοδείκτη.');
     return;
   }
   const ajax = w.jQuery?.ajax;
   if (!ajax) return alert('Η μεταφορά δεν δουλεύει σε αυτή τη σελίδα (δεν βρέθηκε το jQuery).');
   if (document.getElementById('dev-portal-transfer')) return; // ανοιχτό ήδη
 
+  // προορισμός = το myClaim που είναι ανοιχτό· πηγή = πάντα το άλλο
+  const toProd = location.hostname === 'www.dat.de';
+  const [SRC_HOST, AT, FROM, THE, SRC_AT, SRC_FROM, SRC_OF] = toProd
+    ? ['gold.dat.de', 'στην παραγωγή', 'από την παραγωγή', 'η παραγωγή', 'στο gold', 'από το gold', 'του gold']
+    : ['www.dat.de', 'στο gold', 'από το gold', 'το gold', 'στην παραγωγή', 'από την παραγωγή', 'της παραγωγής'];
   const { norm, list } = core;
   const call = (url: string, body?: unknown): Promise<any> =>
     new Promise((resolve, reject) =>
@@ -274,7 +291,7 @@ async function transferRules(core: ReturnType<typeof transferCore>) {
   const style = h('style', {
     textContent: `*{box-sizing:border-box}[hidden]{display:none!important}.next{flex-basis:100%;order:-1;text-align:left;background:#fff6e5;border-color:#e0b050}.link{border:0;background:none;padding:2px 0;color:#0a5fd0;text-align:left;text-decoration:underline}.pending{max-height:180px;overflow:auto}footer details{flex-basis:100%;margin:0}.flash{outline:3px solid #f0a500;outline-offset:4px;border-radius:4px}.todo{color:#7a4b00}.row{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0}.back{position:absolute;inset:0;background:rgba(0,0,0,.45);display:flex;justify-content:center;padding:24px}
 .box{background:#fff;color:#1c1c1e;font:14px/1.45 system-ui,sans-serif;border-radius:12px;width:min(1000px,100%);display:flex;flex-direction:column;overflow:hidden}
-header,footer{padding:12px 20px;border-bottom:1px solid #ddd;display:flex;gap:12px;align-items:center;justify-content:space-between}footer{border:0;border-top:1px solid #ddd;flex-wrap:wrap}
+header.prod{background:#a40000;color:#fff}header,footer{padding:12px 20px;border-bottom:1px solid #ddd;display:flex;gap:12px;align-items:center;justify-content:space-between}footer{border:0;border-top:1px solid #ddd;flex-wrap:wrap}
 main{padding:8px 20px 20px;overflow:auto;flex:1}h2{font-size:17px;margin:0}h3{font-size:15px;margin:20px 0 6px}.item{padding:8px 0;border-bottom:1px solid #eee}.item label{display:flex;gap:8px;align-items:baseline}
 .tag{font-size:12px;padding:1px 8px;border-radius:9px;background:#eee;white-space:nowrap}.new{background:#d9f2df}.diff{background:#ffe9c7}.bad,.err{color:#a40000}.hint{color:#5a5a5f;font-size:13px}.ok{color:#176b2c}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:2px 0;padding:6px;background:#f5f5f7;max-height:180px;overflow:auto;font:12px/1.4 ui-monospace,monospace}pre.before{background:#fdecec}pre.after{background:#eaf7ed}
@@ -284,7 +301,7 @@ button.primary{background:#0a5fd0;color:#fff;border-color:#0a5fd0}button:disable
   const main = h('main');
   const footer = h('footer');
   const close = h('button', { textContent: 'Κλείσιμο', onclick: () => host.remove() });
-  root.append(style, h('div', { className: 'back' }, h('div', { className: 'box', role: 'dialog', ariaLabel: 'Μεταφορά στο gold' }, h('header', {}, h('h2', { textContent: 'Μεταφορά rules: παραγωγή → gold' }), close), main, footer)));
+  root.append(style, h('div', { className: 'back' }, h('div', { className: 'box', role: 'dialog', ariaLabel: `Μεταφορά ${AT}` }, h('header', { className: toProd ? 'prod' : '' }, h('h2', { textContent: toProd ? 'Μεταφορά rules: gold → ΠΑΡΑΓΩΓΗ' : 'Μεταφορά rules: παραγωγή → gold' }), close), main, footer)));
   document.body.append(host);
   const status = (text: string, bad = false) => main.replaceChildren(h('p', { className: bad ? 'err' : 'hint', textContent: text }));
 
@@ -296,23 +313,23 @@ button.primary{background:#0a5fd0;color:#fff;border-color:#0a5fd0}button:disable
       try {
         const f = JSON.parse((await input.files[0].text()).replace(/^\uFEFF/, ''));
         if (f?.format !== 'devportal-myclaim-rules' || !Array.isArray(f.rules) || !Array.isArray(f.rulesets)) throw new Error('Δεν είναι αρχείο εξαγωγής του Dev Portal.');
-        if (f.host !== 'www.dat.de') throw new Error(f.host ? `Το αρχείο είναι από το ${f.host}. Χρειάζεται εξαγωγή από την παραγωγή (www.dat.de).` : 'Το αρχείο είναι από παλιό σελιδοδείκτη. Κάνε νέα εξαγωγή από την παραγωγή.');
+        if (f.host !== SRC_HOST) throw new Error(f.host ? `Το αρχείο είναι από το ${f.host}. Εδώ χρειάζεται εξαγωγή ${SRC_FROM} (${SRC_HOST}).` : `Το αρχείο είναι από παλιό σελιδοδείκτη. Κάνε νέα εξαγωγή ${SRC_FROM}.`);
         resolve(f);
       } catch (e) {
         error.textContent = message(e);
       }
     };
-    main.replaceChildren(h('p', { textContent: 'Διάλεξε το αρχείο που κατέβασε η «Εξαγωγή από myClaim» στην παραγωγή. Μέχρι να πατήσεις «Μεταφορά», δεν γράφεται τίποτα.' }), input, error);
+    main.replaceChildren(h('p', { textContent: `Διάλεξε το αρχείο που κατέβασε η «Εξαγωγή από myClaim» ${SRC_AT}. Μέχρι να πατήσεις «Μεταφορά», δεν γράφεται τίποτα ${AT}.` }), input, error);
   });
   if (!src) return;
-  // κάθε πελάτης έχει το δίκτυό του (π.χ. DATHELLAS, GROUPAMA): οι λίστες του gold διαβάζονται για όσα έχει το αρχείο
+  // κάθε πελάτης έχει το δίκτυό του (π.χ. DATHELLAS, GROUPAMA): οι λίστες του προορισμού διαβάζονται για όσα έχει το αρχείο
   const networks = [...new Set<string>([...src.rules, ...src.rulesets].flatMap((r: Json) => list(r.networkTypes)).map(String))];
   if (!networks.length) networks.push('DATHELLAS');
-  const notes: string[] = []; // τι έδωσε κάθε λίστα του gold, για να φαίνεται γιατί λείπει κάτι
+  const notes: string[] = []; // τι έδωσε κάθε λίστα του προορισμού, για να φαίνεται γιατί λείπει κάτι
 
-  // ---------- 2. τι υπάρχει στο gold ----------
+  // ---------- 2. τι υπάρχει στον προορισμό ----------
   interface Row { id: string; name: string; owner?: string; uuid?: string }
-  /** Λίστα του gold από πολλές πηγές μαζί· οι spare μόνο αν οι κανονικές δεν δώσουν τίποτα. Πηγή που αποτυγχάνει γράφεται, δεν σταματά τη σύγκριση. */
+  /** Λίστα του προορισμού από πολλές πηγές μαζί· οι spare μόνο αν οι κανονικές δεν δώσουν τίποτα. Πηγή που αποτυγχάνει γράφεται, δεν σταματά τη σύγκριση. */
   type Source = [string, () => Promise<Row[]>];
   const gather = async (kind: string, sources: Source[], spare: Source[] = []) => {
     const found = new Map<string, Row>();
@@ -365,17 +382,17 @@ button.primary{background:#0a5fd0;color:#fff;border-color:#0a5fd0}button:disable
   };
   const FIELDS = '/myClaim/json/helper/ConditionFields?conditionFieldsType=SQL_PROVIDER';
 
-  /** λίστες του gold ανά είδος id· null = δεν διαβάστηκε */
+  /** λίστες του προορισμού ανά είδος id· null = δεν διαβάστηκε */
   const target = new Map<string, Row[]>();
   let rules: Row[] = [];
   let rulesets: Row[] = [];
-  let me: string | undefined; // ο ιδιοκτήτης (owner_id) του λογαριασμού στο gold
+  let me: string | undefined; // ο ιδιοκτήτης (owner_id) του λογαριασμού στον προορισμό
   let known = new Set<string>(); // ό,τι υπήρχε όταν έγινε η σύγκριση: 'Rule:1' | 'RuleSet:2'
   let account: { name: string; customerNumber: string } | null = null;
-  const nowRules = new Map<string, Json>(); // id στην παραγωγή -> το rule με το ίδιο όνομα στο gold
+  const nowRules = new Map<string, Json>(); // id στην πηγή -> το rule με το ίδιο όνομα στον προορισμό
   const nowRulesets = new Map<string, Json>();
   const templateFields = new Map<string, Set<string> | null>();
-  const lists: Record<string, Record<string, string>> = {}; // τιμές πεδίων συνθηκών στην παραγωγή
+  const lists: Record<string, Record<string, string>> = {}; // τιμές πεδίων συνθηκών στην πηγή
   for (const [group, prefix] of [['entities', ''], ['groups', '#']] as const) {
     for (const [k, d] of Object.entries<any>(src.conditionFields?.[group] ?? {})) {
       for (const [f, x] of Object.entries<any>(d?.fields ?? {})) if (x?.list) lists[`${prefix}${k}.${f}`] = x.list;
@@ -395,7 +412,7 @@ button.primary{background:#0a5fd0;color:#fff;border-color:#0a5fd0}button:disable
   };
 
   const readTarget = async () => {
-    status('Διαβάζω τι υπάρχει στο gold…');
+    status(`Διαβάζω τι υπάρχει ${AT}…`);
     const people = new Map<string, Json>(); // owner_id -> {name, customerNumber}
     [rules, rulesets] = [await all('Rule'), await all('RuleSet')];
     known = new Set([...rules.map((r) => `Rule:${r.id}`), ...rulesets.map((r) => `RuleSet:${r.id}`)]);
@@ -456,7 +473,7 @@ button.primary{background:#0a5fd0;color:#fff;border-color:#0a5fd0}button:disable
       for (const [id, r] of items) {
         const found = twins(rows, r.name);
         if (found.length !== 1) continue;
-        status(`Διαβάζω από το gold: ${r.name}`);
+        status(`Διαβάζω ${FROM}: ${r.name}`);
         now.set(id, await get(found[0].id));
         await pause();
       }
@@ -464,11 +481,11 @@ button.primary{background:#0a5fd0;color:#fff;border-color:#0a5fd0}button:disable
   };
 
   // ---------- 3. αντιστοίχιση και σύγκριση ----------
-  const chosen = new Map<string, string>(); // 'status:123' -> id στο gold, όπως το διάλεξε ο χρήστης
+  const chosen = new Map<string, string>(); // 'status:123' -> id στον προορισμό, όπως το διάλεξε ο χρήστης
   const edits = new Map<string, any>();
   const approved = new Set<string>();
   const pick = new Set<string>(); // 'rule:1' | 'ruleset:2'
-  const created = new Map<string, string>(); // rule της παραγωγής -> νέο id στο gold
+  const created = new Map<string, string>(); // rule της πηγής -> νέο id στον προορισμό
   const statusUuid = new Map<string, string>(list(src.statusDetails).filter((s) => s?.uuid).map((s) => [String(s.id), String(s.uuid)]));
   const KIND: Record<string, string> = { status: 'Status', template: 'Πρότυπο', email: 'Πρότυπο email', workflow: 'Workflow', rule: 'Rule' };
   const kindLabel = (k: string) => KIND[k] ?? k.replace(/^(option|field):#?/, '');
@@ -497,13 +514,13 @@ button.primary{background:#0a5fd0;color:#fff;border-color:#0a5fd0}button:disable
     const own = found.filter((r) => r.owner && r.owner === me); // ίδιο όνομα και σε άλλον πελάτη: μετράει το δικό του
     return found.length === 1 ? found[0].id : own.length === 1 ? own[0].id : null;
   };
-  /** Όνομα εγγραφής του gold για την οθόνη, π.χ. «Vehicle Selected (121656)» */
-  const goldName = (kind: string, id: string) => {
+  /** Όνομα εγγραφής του προορισμού για την οθόνη, π.χ. «Vehicle Selected (121656)» */
+  const hereName = (kind: string, id: string) => {
     const name = (kind === 'rule' ? rules : (target.get(kind) ?? [])).find((r) => r.id === id)?.name;
     return name ? `${name} (${id})` : id;
   };
-  const goldShown = (item: Json, kind: 'rule' | 'ruleset') => (kind === 'rule' ? core.visitRule(item, lists, { ref: goldName }) : core.visitRuleset(item, { ref: goldName }));
-  /** Το περιεχόμενο όπως θα γραφτεί στο gold και τι το εμποδίζει. Νέο rule που δεν έχει γραφτεί ακόμα: «νέο: όνομα». */
+  const hereShown = (item: Json, kind: 'rule' | 'ruleset') => (kind === 'rule' ? core.visitRule(item, lists, { ref: hereName }) : core.visitRuleset(item, { ref: hereName }));
+  /** Το περιεχόμενο όπως θα γραφτεί στον προορισμό και τι το εμποδίζει. Νέο rule που δεν έχει γραφτεί ακόμα: «νέο: όνομα». */
   const build = (item: Json, kind: 'rule' | 'ruleset') => {
     const problems = new Map<string, string>(); // τι λείπει -> πού διορθώνεται (κλειδί στο anchors)
     const here = `${kind}:${item.id}`;
@@ -512,35 +529,35 @@ button.primary{background:#0a5fd0;color:#fff;border-color:#0a5fd0}button:disable
       ref: (k, id) => {
         if (k !== 'rule') {
           const to = resolve(k, id);
-          if (!to) problems.set(`${kindLabel(k)} «${sourceName(k, id) ?? `#${id}`}»: διάλεξε το αντίστοιχο στο gold${k === 'workflow' ? ' (αν δεν είναι στη λίστα, άνοιξε πρώτα τη σελίδα ενός status στο gold και ξαναπάτησε τον σελιδοδείκτη)' : ''}`, `map:${k}:${id}`);
+          if (!to) problems.set(`${kindLabel(k)} «${sourceName(k, id) ?? `#${id}`}»: διάλεξε το αντίστοιχο ${AT}${k === 'workflow' ? ` (αν δεν είναι στη λίστα, άνοιξε πρώτα τη σελίδα ενός status ${AT} και ξαναπάτησε τον σελιδοδείκτη)` : ''}`, `map:${k}:${id}`);
           return to ?? `?${id}`;
         }
         const r = srcRules.get(id);
         const now = created.get(id) ?? nowRules.get(id)?.id;
         if (now) return String(now);
         if (!r) problems.set(`Καλεί το rule #${id}, που δεν είναι στο αρχείο`, here);
-        else if (twins(rules, r.name).length > 1) problems.set(`Υπάρχουν πολλά rules με όνομα «${r.name}» στο gold: μετονόμασε ή σβήσε τα διπλά`, `rule:${id}`);
+        else if (twins(rules, r.name).length > 1) problems.set(`Υπάρχουν πολλά rules με όνομα «${r.name}» ${AT}: μετονόμασε ή σβήσε τα διπλά`, `rule:${id}`);
         else if (!pick.has(`rule:${id}`)) problems.set(`Χρειάζεται και το rule «${r.name}»: τσέκαρέ το`, `rule:${id}`);
         return `νέο: ${r?.name ?? id}`;
       },
       field: (t, f) => {
         const to = resolve('template', t);
         const fields = to ? templateFields.get(to) : undefined;
-        if (to && fields === null) problems.set('Δεν διαβάστηκαν τα πεδία του προτύπου από το gold: διάλεξε άλλο πρότυπο ή ξαναδοκίμασε', `map:template:${t}`);
-        else if (fields && !fields.has(f)) problems.set(`Λείπει το πεδίο «${f}» από το πρότυπο του gold: πρόσθεσέ το εκεί ή διάλεξε άλλο πρότυπο`, `map:template:${t}`);
+        if (to && fields === null) problems.set(`Δεν διαβάστηκαν τα πεδία του προτύπου ${FROM}: διάλεξε άλλο πρότυπο ή ξαναδοκίμασε`, `map:template:${t}`);
+        else if (fields && !fields.has(f)) problems.set(`Λείπει το πεδίο «${f}» από το πρότυπο ${AT}: πρόσθεσέ το εκεί ή διάλεξε άλλο πρότυπο`, `map:template:${t}`);
       },
     };
     const name = item.name;
-    if (twins(kind === 'rule' ? rules : rulesets, name).length > 1) problems.set(`Υπάρχουν πολλά με όνομα «${name}» στο gold: μετονόμασε ή σβήσε τα διπλά`, here);
+    if (twins(kind === 'rule' ? rules : rulesets, name).length > 1) problems.set(`Υπάρχουν πολλά με όνομα «${name}» ${AT}: μετονόμασε ή σβήσε τα διπλά`, here);
     const visit = (by: Visitor) => (kind === 'rule' ? core.visitRule(core.withEdits(item, edits), lists, by) : core.visitRuleset(item, by));
     const next = visit(v);
     const shown = visit({ ref: (k, id) => {
       const to = v.ref(k, id);
-      return to.startsWith('?') ? `${sourceName(k, id) ?? `#${id}`} (δεν βρέθηκε στο gold)` : goldName(k, to);
+      return to.startsWith('?') ? `${sourceName(k, id) ?? `#${id}`} (δεν βρέθηκε ${AT})` : hereName(k, to);
     } });
     return { next, shown, problems: [...problems.keys()], where: problems };
   };
-  /** Ό,τι έγραψε ο χρήστης: όνομα ή αριθμός από τη λίστα, αλλιώς αριθμός που ελέγχεται στο gold όπου γίνεται */
+  /** Ό,τι έγραψε ο χρήστης: όνομα ή αριθμός από τη λίστα, αλλιώς αριθμός που ελέγχεται στον προορισμό όπου γίνεται */
   const byHand = async (kind: string, text: string): Promise<string | null> => {
     if (!text) return null;
     const rows = target.get(kind) ?? [];
@@ -556,7 +573,7 @@ button.primary{background:#0a5fd0;color:#fff;border-color:#0a5fd0}button:disable
         name = String(s.name);
       }
     } catch (e) {
-      alert(`${kindLabel(kind)} «${text}» στο gold: ${message(e)}.`);
+      alert(`${kindLabel(kind)} «${text}» ${AT}: ${message(e)}.`);
       return null;
     }
     target.set(kind, [...rows, { id: text, name }]);
@@ -580,7 +597,7 @@ button.primary{background:#0a5fd0;color:#fff;border-color:#0a5fd0}button:disable
 
   // ---------- 4. οθόνη ----------
   let user = '';
-  let note = `Μεταφορά από παραγωγή (${String(src.exportedAt ?? '').slice(0, 10)})`;
+  let note = `Μεταφορά ${SRC_FROM} (${String(src.exportedAt ?? '').slice(0, 10)})`;
   const open = new Set<string>();
   const details = (key: string, title: string, ...children: Child[]) => {
     const d = h('details', { open: open.has(key) }, h('summary', { textContent: title }), ...children);
@@ -619,7 +636,7 @@ button.primary{background:#0a5fd0;color:#fff;border-color:#0a5fd0}button:disable
         const key = `${kind}:${id}`;
         const old = now.get(id);
         const { next, shown, problems, where } = build(item, kind);
-        const changes = old ? (kind === 'rule' ? core.diffRule : core.diffRuleset)(old, next, goldShown(old, kind), shown) : [];
+        const changes = old ? (kind === 'rule' ? core.diffRule : core.diffRuleset)(old, next, hereShown(old, kind), shown) : [];
         const isSame = !!old && !problems.length && !changes.length;
         if (isSame) pick.delete(key);
         const on = pick.has(key);
@@ -630,11 +647,11 @@ button.primary{background:#0a5fd0;color:#fff;border-color:#0a5fd0}button:disable
             h('input', { type: 'checkbox', checked: on, disabled: isSame, onchange: (e: any) => { select(key, e.target.checked); render(); } }),
             h('span', { textContent: item.name }),
             h('span', { className: `tag ${old ? (isSame ? '' : 'diff') : 'new'}`, textContent: old ? (isSame ? 'ίδιο' : 'υπάρχει με διαφορές') : 'νέο' }),
-            inactive && h('span', { className: 'tag', textContent: 'ανενεργό στην παραγωγή' }),
+            inactive && h('span', { className: 'tag', textContent: `ανενεργό ${SRC_AT}` }),
             !!old && !isSame && h('span', { className: 'hint', textContent: on ? 'Θα ενημερωθεί' : 'Μένει όπως είναι· τσέκαρέ το για ενημέρωση' })),
           !!problems.length && (on || !!old) && h('ul', { className: 'bad' }, ...problems.map((p) => h('li', { textContent: p }))),
           !!changes.length && details(key, `Διαφορές (${changes.length})`, ...changes.map((c) => h('div', {},
-            h('strong', { textContent: c.label }), h('div', { className: 'hint', textContent: 'Τώρα στο gold' }), h('pre', { className: 'before', textContent: c.before }),
+            h('strong', { textContent: c.label }), h('div', { className: 'hint', textContent: `Τώρα ${AT}` }), h('pre', { className: 'before', textContent: c.before }),
             h('div', { className: 'hint', textContent: 'Μετά την ενημέρωση' }), h('pre', { className: 'after', textContent: c.after }))))));
       });
       return [h('h3', { textContent: kind === 'rule' ? `Rules (${srcRules.size})` : `Rulesets (${srcRulesets.size})` }), ...rows];
@@ -662,32 +679,32 @@ button.primary{background:#0a5fd0;color:#fff;border-color:#0a5fd0}button:disable
         anchor(`map:${key}`, h('div', {},
           !!rows.length && h('select', { ariaLabel: label, onchange: (e: any) => void set(e.target.value) },
             h('option', { value: '', textContent: '— διάλεξε —' }), ...rows.map((r) => h('option', { value: r.id, textContent: `${r.name} (${r.id})`, selected: r.id === to }))),
-          !to && h('input', { type: 'text', ariaLabel: `${label}: με το χέρι`, placeholder: `${rows.length ? 'ή γράψε' : 'Γράψε'} όνομα ή αριθμό από το gold`, onchange: async (e: any) => {
+          !to && h('input', { type: 'text', ariaLabel: `${label}: με το χέρι`, placeholder: `${rows.length ? 'ή γράψε' : 'Γράψε'} όνομα ή αριθμό ${FROM}`, onchange: async (e: any) => {
             const found = await byHand(k, e.target.value.trim());
             if (found) await set(found);
           } }),
-          !to && !rows.length && k.startsWith('option:') && h('button', { textContent: `Ίδιο με την παραγωγή (${id})`, onclick: async () => set((await byHand(k, id))!) }))),
+          !to && !rows.length && k.startsWith('option:') && h('button', { textContent: `Ίδιο αριθμό όπως ${SRC_AT} (${id})`, onclick: async () => set((await byHand(k, id))!) }))),
       ];
     });
 
     // εγκρίσεις: ό,τι βγαίνει έξω, για τα επιλεγμένα rules
-    const outside = new Map<string, { e: External; rules: string[]; gold: Map<string, any> }>();
+    const outside = new Map<string, { e: External; rules: string[]; here: Map<string, any> }>();
     for (const id of picked('rule')) {
       const item = srcRules.get(id)!;
       for (const e of core.externals(item)) {
-        const g = outside.get(e.id) ?? outside.set(e.id, { e, rules: [], gold: new Map() }).get(e.id)!;
+        const g = outside.get(e.id) ?? outside.set(e.id, { e, rules: [], here: new Map() }).get(e.id)!;
         if (!g.rules.includes(item.name)) g.rules.push(item.name);
         const a = nowRules.get(id)?.[e.side]?.[e.index];
         const x = a?.automatedStrategy === e.strategy ? a.params?.values?.[e.param] : undefined;
-        if (!core.empty(x) && !core.same(x, e.value)) g.gold.set(core.toText(x), x);
+        if (!core.empty(x) && !core.same(x, e.value)) g.here.set(core.toText(x), x);
       }
     }
     const hosts = core.hostsOf(JSON.stringify([src.rules, [...nowRules.values()]]));
-    const approvals = [...outside.values()].map(({ e, rules: names, gold }) => {
+    const approvals = [...outside.values()].map(({ e, rules: names, here }) => {
       const at = `ok:${e.id}`;
       const value = edits.has(e.id) ? edits.get(e.id) : e.value;
       const done = approved.has(e.id);
-      const { tips, swaps } = core.advise(e, value, hosts);
+      const { tips, swaps } = core.advise(e, value, hosts, toProd);
       const set = (x: any, approve = false) => {
         if (core.same(x, e.value)) edits.delete(e.id);
         else edits.set(e.id, x);
@@ -724,26 +741,27 @@ button.primary{background:#0a5fd0;color:#fff;border-color:#0a5fd0}button:disable
         } }), bad,
         h('div', { className: 'row' },
           !done && !!swaps.length && h('button', { className: 'primary', textContent: `Άλλαξε σε ${swaps.map((s) => s.to).join(', ')} και έγκρινε`, onclick: () => set(suggested, true) }),
-          ...[...gold].map(([text, x]) => h('button', { textContent: `Κράτα ό,τι έχει τώρα το gold: ${text.slice(0, 60)}`, onclick: () => set(x) })),
-          edits.has(e.id) && h('button', { textContent: 'Επαναφορά της παραγωγής', onclick: () => set(e.value) })),
-        h('label', {}, tick, h('span', { textContent: 'Εγκρίνω αυτή την τιμή για το gold' }))));
+          ...[...here].map(([text, x]) => h('button', { textContent: `Κράτα ό,τι έχει τώρα ${THE}: ${text.slice(0, 60)}`, onclick: () => set(x) })),
+          edits.has(e.id) && h('button', { textContent: `Επαναφορά τιμής ${SRC_OF}`, onclick: () => set(e.value) })),
+        h('label', {}, tick, h('span', { textContent: `Εγκρίνω να γραφτεί αυτή η τιμή ${AT}` }))));
     });
 
     const cycle = core.order(picked('rule').filter((id) => !nowRules.has(id)), needs).cycle;
     if (cycle.length) block(`Καλούν κυκλικά το ένα το άλλο: ${cycle.map((id) => srcRules.get(id)!.name).join(', ')}`, `rule:${cycle[0]}`);
-    const other = !account ? 'Δεν επιβεβαιώθηκε ο πελάτης του λογαριασμού στο gold: έλεγξέ τον πριν συνεχίσεις.'
-      : account.customerNumber !== String(src.customerNumber) ? `Άλλος πελάτης: το αρχείο είναι του ${src.customerNumber}, ο λογαριασμός στο gold είναι ${account.customerNumber}.` : '';
+    const other = !account ? `Δεν επιβεβαιώθηκε ο πελάτης του λογαριασμού ${AT}: έλεγξέ τον πριν συνεχίσεις.`
+      : account.customerNumber !== String(src.customerNumber) ? `Άλλος πελάτης: το αρχείο είναι του ${src.customerNumber}, ο λογαριασμός ${AT} είναι ${account.customerNumber}.` : '';
+    if (toProd && account && other) block(`${other} Μπες με τον σωστό λογαριασμό.`, 'account');
 
     put(main,
-      h('p', { textContent: `Αρχείο: πελάτης ${src.customerNumber}, ${String(src.exportedAt ?? '').slice(0, 16).replace('T', ' ')} · Λογαριασμός στο gold: ${account ? `${account.name} (${account.customerNumber})` : 'άγνωστος'}` }),
-      other && h('p', { className: 'err', textContent: other }),
+      h('p', { textContent: `Αρχείο: πελάτης ${src.customerNumber}, ${String(src.exportedAt ?? '').slice(0, 16).replace('T', ' ')} · Λογαριασμός ${AT}: ${account ? `${account.name} (${account.customerNumber})` : 'άγνωστος'}` }),
+      other && anchor('account', h('p', { className: 'err', textContent: other })),
       !!list(src.warnings).length && h('p', { className: 'err', textContent: `Η εξαγωγή δεν ήταν πλήρης: ${list(src.warnings).join(' · ')}` }),
       h('p', { className: 'hint', textContent: 'Διάλεξε rulesets· τα νέα rules που χρειάζονται μπαίνουν μαζί. Τα νέα rulesets δημιουργούνται ανενεργά. Ονόματα πεδίων και αριθμοί μέσα σε κώδικα (JavaScript) δεν ελέγχονται.' }),
       ...sets, ...singles,
       !!mapping.length && h('h3', { textContent: 'Αντιστοιχίσεις' }), !!mapping.length && h('div', { className: 'map' }, ...mapping),
-      details('notes', 'Τι διαβάστηκε από το gold', h('ul', { className: 'hint' }, h('li', { textContent: `Δίκτυα: ${networks.join(', ')}` }), ...notes.map((n) => h('li', { textContent: n })))),
+      details('notes', `Τι διαβάστηκε ${FROM}`, h('ul', { className: 'hint' }, h('li', { textContent: `Δίκτυα: ${networks.join(', ')}` }), ...notes.map((n) => h('li', { textContent: n })))),
       !!approvals.length && h('h3', { textContent: `URLs, κλειδιά και παραλήπτες (${approvals.length})` }),
-      !!approvals.length && h('p', { className: 'hint', textContent: 'Αν μείνουν οι τιμές της παραγωγής, το gold θα καλεί πραγματικά συστήματα και θα στέλνει πραγματικά email.' }),
+      !!approvals.length && h('p', { className: 'hint', textContent: toProd ? 'Αυτές οι τιμές θα χρησιμοποιούνται σε πραγματικές υποθέσεις. Μην αφήσεις δοκιμαστικές διευθύνσεις, κλειδιά ή παραλήπτες.' : 'Αν μείνουν οι τιμές της παραγωγής, το gold θα καλεί πραγματικά συστήματα και θα στέλνει πραγματικά email.' }),
       ...approvals,
     );
     main.scrollTop = scroll;
@@ -778,8 +796,12 @@ button.primary{background:#0a5fd0;color:#fff;border-color:#0a5fd0}button:disable
     const ruleIds = [...core.order(picked('rule').filter((id) => !nowRules.has(id)), needs).sorted, ...picked('rule').filter((id) => nowRules.has(id))];
     const setIds = picked('ruleset');
     const updates = ruleIds.filter((id) => nowRules.has(id)).length + setIds.filter((id) => nowRulesets.has(id)).length;
-    const text = `Στο gold θα δημιουργηθούν ${ruleIds.length + setIds.length - updates} και θα ενημερωθούν ${updates}.${updates ? '\nΟι ενημερώσεις ισχύουν αμέσως όπου χρησιμοποιούνται.' : ''}${other ? `\n\nΠΡΟΣΟΧΗ: ${other}` : ''}\n\nΝα συνεχίσω;`;
-    if (!confirm(text)) return;
+    const text = `${toProd ? 'ΓΡΑΦΕΙΣ ΣΤΗΝ ΠΑΡΑΓΩΓΗ.\n' : ''}${AT[0].toUpperCase()}${AT.slice(1)} θα δημιουργηθούν ${ruleIds.length + setIds.length - updates} και θα ενημερωθούν ${updates}.${updates ? '\nΟι ενημερώσεις ισχύουν αμέσως όπου χρησιμοποιούνται.' : ''}${other ? `\n\nΠΡΟΣΟΧΗ: ${other}` : ''}`;
+    if (toProd) {
+      const typed = prompt(`${text}\n\nΓια να συνεχίσεις γράψε τον αριθμό πελάτη:`);
+      if (typed === null) return;
+      if (typed.trim() !== String(src.customerNumber)) return alert('Λάθος αριθμός πελάτη. Δεν γράφτηκε τίποτα.');
+    } else if (!confirm(`${text}\n\nΝα συνεχίσω;`)) return;
     close.disabled = true;
     footer.replaceChildren();
     const log = h('ul');
@@ -797,8 +819,8 @@ button.primary{background:#0a5fd0;color:#fff;border-color:#0a5fd0}button:disable
         const diff = isRule ? core.diffRule : core.diffRuleset;
         const now = seen ? await get(String(seen.id)) : null;
         // άλλαξε κάτι από τότε που το είδες; τότε δεν γράφουμε από πάνω
-        if (now && (diff(seen!, now).length || now.name !== seen!.name)) throw new Error('άλλαξε στο gold στο μεταξύ');
-        if (!now && fresh[kind].some((r) => norm(r.name) === norm(item.name) && !known.has(`${isRule ? 'Rule' : 'RuleSet'}:${r.id}`))) throw new Error('δημιουργήθηκε στο gold στο μεταξύ');
+        if (now && (diff(seen!, now).length || now.name !== seen!.name)) throw new Error(`άλλαξε ${AT} στο μεταξύ`);
+        if (!now && fresh[kind].some((r) => norm(r.name) === norm(item.name) && !known.has(`${isRule ? 'Rule' : 'RuleSet'}:${r.id}`))) throw new Error(`δημιουργήθηκε ${AT} στο μεταξύ`);
         const { next, problems } = build(item, kind);
         if (problems.length) throw new Error(problems.join(' · '));
         const objectToSave = (isRule ? core.rulePayload : core.rulesetPayload)(next, now, newUuid());
@@ -834,7 +856,7 @@ button.primary{background:#0a5fd0;color:#fff;border-color:#0a5fd0}button:disable
       await loadTemplates();
       render();
     } catch (e) {
-      status(`Δεν διαβάστηκε το gold: ${message(e)}. Δεν γράφτηκε τίποτα.`, true);
+      status(`Δεν διαβάστηκε το myClaim ${AT}: ${message(e)}. Δεν γράφτηκε τίποτα.`, true);
       footer.replaceChildren(h('button', { textContent: 'Δοκιμή ξανά', onclick: () => void start() }));
     }
   };
