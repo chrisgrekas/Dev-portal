@@ -1,15 +1,14 @@
 import { useState } from 'react';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
-import type { ApiKey, Customer, Environment, Page, Role, User } from '../api/types';
+import type { ApiKey, Environment, Role, User } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { CopyButton } from '../components/Code';
 import { Sheet } from '../components/Sheet';
-import { Badge, Button, Empty, Field, Icon, IconButton, PageHeader, Pagination, Resource, SearchField, Section, Segmented, Toolbar } from '../components/ui';
-import { CUSTOMER_TYPE_LABEL, formatDateTime, ROLE_LABEL, ROLES, timeAgo } from '../lib/format';
+import { Badge, Button, Empty, Field, Icon, IconButton, PageHeader, Resource, Section, Segmented, Toolbar } from '../components/ui';
+import { formatDateTime, ROLE_LABEL, ROLES, timeAgo } from '../lib/format';
 import { useEnvironments, useListParams, useTitle } from '../lib/hooks';
-import { CustomerSheet } from '../components/CustomerSheet';
-import { Link } from 'react-router-dom';
+import { CustomerList } from './customers/CustomersPage';
 
 type Tab = 'customers' | 'environments' | 'users' | 'keys';
 
@@ -36,69 +35,11 @@ export default function Settings() {
       <Toolbar>
         <Segmented label="Ενότητα" value={tab} onChange={(t) => lp.update({ tab: t === 'customers' ? undefined : t, q: undefined })} options={tabs} />
       </Toolbar>
-      {tab === 'customers' && <Customers />}
+      {tab === 'customers' && <CustomerList />}
       {tab === 'environments' && <Environments />}
       {tab === 'users' && <Users />}
       {tab === 'keys' && <ApiKeys />}
     </>
-  );
-}
-
-// ---------- Πελάτες ----------
-const CUSTOMERS_PAGE = 25;
-
-function Customers() {
-  const { canEdit } = useAuth();
-  const lp = useListParams();
-  const search = lp.get('q') ?? '';
-  const [creating, setCreating] = useState(false);
-  const query = useQuery({
-    queryKey: ['customers', { search, page: lp.page }],
-    queryFn: () => api<Page<Customer>>('/customers', { query: { search, page: lp.page, pageSize: CUSTOMERS_PAGE } }),
-    placeholderData: keepPreviousData,
-  });
-
-  return (
-    <Section
-      actions={
-        canEdit && (
-          <Button size="sm" onClick={() => setCreating(true)}>
-            <Icon name="plus" size={14} />
-            Νέος πελάτης
-          </Button>
-        )
-      }
-    >
-      <Toolbar>
-        <SearchField value={search} onChange={(q) => lp.update({ q })} placeholder="Αναζήτηση σε όνομα ή αριθμό" />
-      </Toolbar>
-      <Resource query={query}>
-        {(data) =>
-          data.items.length === 0 ? (
-            <Empty title={search ? 'Κανένα αποτέλεσμα' : 'Δεν υπάρχουν πελάτες'} />
-          ) : (
-            <>
-              <ul className={`list${query.isPlaceholderData ? ' is-stale' : ''}`}>
-                {data.items.map((c) => (
-                  <li key={c.id}>
-                    <Link to={`/customers/${c.customerNumber}`} className="list-row">
-                      <span className="mono home-recent-number">{c.customerNumber}</span>
-                      <div className="list-main">
-                        <div className="list-title">{c.name}</div>
-                      </div>
-                      {c.type && <Badge>{CUSTOMER_TYPE_LABEL[c.type]}</Badge>}
-                      <Icon name="chevron" />
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-              <Pagination page={lp.page} pageSize={CUSTOMERS_PAGE} total={data.total} onPage={(page) => lp.update({ page })} />
-            </>
-          )
-        }
-      </Resource>
-      {creating && <CustomerSheet onClose={() => setCreating(false)} />}
-    </Section>
   );
 }
 

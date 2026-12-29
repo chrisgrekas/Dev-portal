@@ -11,10 +11,10 @@ import { Flag } from './Flag';
 import { TranslateTool } from './TranslateTool';
 import { Icon, Segmented } from './ui';
 
-// Δύο κύρια σημεία: Πελάτες (αρχική) και Wiki. Το «Όλα» είναι διακριτικό, για ό,τι δεν έχει πελάτη.
-const CUSTOMER_AREA = /^\/($|customers|rules|rulesets|workflows)/;
+// Δύο κύρια σημεία: Πελάτες (λίστα) και Wiki. Στην αρχική (αναζήτηση πελάτη) πάει το λογότυπο. Το «Όλα» είναι διακριτικό, για ό,τι δεν έχει πελάτη.
+const CUSTOMER_AREA = /^\/(customers|rules|rulesets|workflows)/;
 const LINKS = [
-  { to: '/', label: 'Πελάτες', match: (p: string, c: string | null) => CUSTOMER_AREA.test(p) && c !== 'all' },
+  { to: '/customers', label: 'Πελάτες', match: (p: string, c: string | null) => CUSTOMER_AREA.test(p) && c !== 'all' },
   { to: '/wiki', label: 'Wiki', match: (p: string) => p.startsWith('/wiki') },
 ];
 const isAll = (p: string, c: string | null) => p.startsWith('/all') || (c === 'all' && CUSTOMER_AREA.test(p));

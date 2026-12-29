@@ -92,6 +92,19 @@ describe('μεταφορά myClaim', () => {
     expect(() => core.fromText('{', { a: 1 })).toThrow();
   });
 
+  it('οδηγίες: παραγωγή -> gold όπου είναι γνωστό, αλλιώς λέει τι να ελεγχθεί', () => {
+    const e = { value: '', param: 'url', strategy: 'CallUrlStrategy' };
+    const tip = (value: unknown, known: string[] = [], strategy = e.strategy) => core.advise({ ...e, strategy }, value, known);
+    expect(tip('https://www.dat.de/myClaim/x').swaps).toEqual([{ from: 'www.dat.de', to: 'gold.dat.de' }]);
+    expect(core.withHost('https://www.dat.de/x?u=https://www.dat.de.evil.test', 'www.dat.de', 'gold.dat.de')).toBe('https://gold.dat.de/x?u=https://www.dat.de.evil.test');
+    expect(tip('https://api.test-x.gr/a').swaps).toEqual([]);
+    expect(tip('https://val.gr/a', ['gold.val.gr']).swaps).toEqual([{ from: 'val.gr', to: 'gold.val.gr' }]);
+    expect(tip('https://val.gr/a')).toMatchObject({ swaps: [], tips: [expect.stringContaining('Δεν ξέρω δοκιμαστική')] });
+    expect(tip('https://gold.val.gr/a').tips[0]).toContain('ήδη δοκιμαστικό');
+    expect(tip(['a@b.test'], [], 'SendEmail').tips[0]).toContain('email');
+    expect(tip({ 'x-functions-key': 'φανταστικό' }).tips[0]).toContain('κλειδί');
+  });
+
   it('σειρά: πρώτα όσα καλούνται, οι κύκλοι χωριστά', () => {
     const needs: Record<string, string[]> = { a: ['b'], b: ['c', 'έξω'], c: [], d: ['e'], e: ['d'] };
     expect(core.order(Object.keys(needs), (id) => needs[id])).toEqual({ sorted: ['c', 'b', 'a'], cycle: ['d', 'e'] });

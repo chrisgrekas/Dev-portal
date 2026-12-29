@@ -44,7 +44,7 @@ export default function CustomerPage() {
   if (!CUSTOMER_NUMBER_RE.test(number))
     return (
       <div className="hub">
-        <Link to="/" className="back-link">
+        <Link to="/customers" className="back-link">
           <Icon name="back" size={18} />
           <T>Πελάτες</T>
         </Link>
@@ -185,7 +185,7 @@ function Hub({ number }: { number: string }) {
   if (query.isError)
     return (
       <div className="hub">
-        <Link to="/" className="back-link">
+        <Link to="/customers" className="back-link">
           <Icon name="back" size={18} />
           <T>Πελάτες</T>
         </Link>
@@ -387,7 +387,7 @@ function Hub({ number }: { number: string }) {
 
   return (
     <div className="hub">
-      <Link to="/" className="back-link">
+      <Link to="/customers" className="back-link">
         <Icon name="back" size={18} />
         <T>Πελάτες</T>
       </Link>

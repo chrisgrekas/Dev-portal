@@ -26,6 +26,8 @@ export const TEXTS = {
   ],
   'Η σελίδα δεν βρέθηκε': ['Page not found', 'Pagina non trovata', 'Seite nicht gefunden', 'Page introuvable', 'Página no encontrada'],
   'Κανένα αποτέλεσμα': ['No results', 'Nessun risultato', 'Keine Ergebnisse', 'Aucun résultat', 'Sin resultados'],
+  'Δεν υπάρχουν πελάτες': ['No customers', 'Nessun cliente', 'Keine Kunden', 'Aucun client', 'No hay clientes'],
+  'Αναζήτηση σε όνομα ή αριθμό': ['Search by name or number', 'Cerca per nome o numero', 'Nach Name oder Nummer suchen', 'Rechercher par nom ou numéro', 'Buscar por nombre o número'],
   'Κανένα αποτέλεσμα για «{q}»': ['No results for “{q}”', 'Nessun risultato per «{q}»', 'Keine Ergebnisse für „{q}“', 'Aucun résultat pour « {q} »', 'Sin resultados para «{q}»'],
   Σελίδες: ['Pages', 'Pagine', 'Seiten', 'Pages', 'Páginas'],
   '{from}–{to} από {total}': ['{from}–{to} of {total}', '{from}–{to} di {total}', '{from}–{to} von {total}', '{from}–{to} sur {total}', '{from}–{to} de {total}'],

@@ -1,0 +1,52 @@
+# Έλεγχοι σε κάθε push στο main και σε κάθε pull request (Forgejo Actions, git.wedat.gr).
+# Χρειάζεται runner με Docker και ετικέτα «docker». Δεν χρησιμοποιεί κανένα secret και δεν ανεβάζει τίποτα σε server.
+name: Έλεγχοι
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  web:
+    name: Web (τύποι, build)
+    runs-on: docker
+    timeout-minutes: 15
+    container:
+      image: node:24-bookworm
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build:web
+
+  api:
+    name: API (τύποι, tests)
+    runs-on: docker
+    timeout-minutes: 25
+    container:
+      image: node:24-bookworm
+    services:
+      # προσωρινή, άδεια βάση μόνο για τα tests· σβήνεται στο τέλος
+      # όχι εικόνα -alpine ή locale C: η αναζήτηση χωρίς πεζά/κεφαλαία δεν δουλεύει εκεί στα ελληνικά
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: portal
+          POSTGRES_PASSWORD: portal
+          POSTGRES_DB: devportal_test
+    env:
+      TEST_DATABASE_URL: postgresql://portal:portal@postgres:5432/devportal_test
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build -w apps/api
+      - name: Αναμονή για τη βάση
+        shell: bash
+        run: |
+          for i in $(seq 60); do
+            (exec 3<>/dev/tcp/postgres/5432) 2>/dev/null && exit 0
+            sleep 1
+          done
+          echo "Η βάση δεν ξεκίνησε"; exit 1
+      - run: npm test

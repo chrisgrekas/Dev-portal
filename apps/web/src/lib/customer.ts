@@ -23,7 +23,7 @@ export function useCustomerContext() {
       ? { to: `/customers/${customer}`, label: cachedName ?? customer }
       : fromAll
         ? { to: '/all', label: 'Όλα' }
-        : { to: '/', label: 'Πελάτες' },
+        : { to: '/customers', label: 'Πελάτες' },
     /** Προσθέτει ?c=… σε ένα εσωτερικό link. */
     link: (path: string) => (ctx ? `${path}${path.includes('?') ? '&' : '?'}c=${ctx}` : path),
   };

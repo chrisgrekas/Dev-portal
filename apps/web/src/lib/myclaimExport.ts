@@ -225,7 +225,10 @@ async function exportRules() {
       try {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const rows: any[] = [];
-        for (const n of networks) {
+        const has = () => rows.some((o) => used.has(String(emailKeys.has(key) ? o?.id : o?.value)));
+        // το DATHELLAS μόνο αν το δίκτυο του πελάτη δεν έχει δική του λίστα
+        for (const n of new Set([...networks, 'DATHELLAS'])) {
+          if (!networks.has(n) && has()) break;
           const answer = emailKeys.has(key)
             ? await call(`/myClaim/restApi/v1/configResources/EMAIL_TEMPLATE?networkTypes=${encodeURIComponent(n)}`)
             : await call(`/myClaim/json/core/GetListSourceOptions?sourceName=${encodeURIComponent(key)}`, { networkType: n });
